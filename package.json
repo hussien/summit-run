@@ -1,0 +1,17 @@
+{
+  "name": "summit-run",
+  "version": "1.0.0",
+  "description": "A 3D animal race through forest, lake, cliffs and snow, in plain JavaScript",
+  "author": "Hussein Abdallah",
+  "license": "UNLICENSED",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node tools/serve.mjs",
+    "test": "node tests/all.mjs",
+    "pictures": "node tools/pictures.mjs"
+  },
+  "devDependencies": {
+    "playwright": "^1.63.0"
+  }
+}

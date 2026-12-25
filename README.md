@@ -1,0 +1,107 @@
+# Summit Run
+
+A 3D animal race in the browser. Highwood is running out of water, and the animals race up the mountain to choose the new Keeper of the spring. Pick one of ten animals, run through forest, lake, cliffs, snow and summit, and do not come in last.
+
+![The start screen: pick an animal, a level and how hard it is](docs/images/start.jpg)
+
+Made with plain JavaScript and [Three.js](https://threejs.org). There is nothing to build. It runs on computers and on Android phones.
+
+**Author:** Hussein Abdallah
+
+## Start the game
+
+You need [Node.js](https://nodejs.org) 20 or newer, only to serve the files.
+
+```
+npm start
+```
+
+Then open http://localhost:8080. Any other web server that serves the `game` folder works too. Opening `index.html` straight from the disk does not work, because browsers do not load JavaScript modules that way.
+
+## How to play
+
+![Five rivals at the start of the race](docs/images/forest.jpg)
+
+Reach the finish before the last rival. A race has three parts, joined by caves, and takes at least three minutes. After every second level the slowest rival leaves the race.
+
+### Controls on a computer
+
+| Action | Key | Mouse |
+| --- | --- | --- |
+| Run, stop, left, right | Arrow keys (W also runs) | |
+| Jump | A or Space | Left click |
+| Slide | X | Right click |
+| Sprint: fast, very fast, off | S or Left Shift | Wheel forward speeds up, wheel backward slows down |
+| Special move of your animal | Q | Double left click |
+| Kick (add a direction to kick left, right or back) | F | Double right click |
+| Move down, dive in water | Z | |
+| Grab a vine, let go | E | |
+| Look around | | Drag with the left button |
+| Zoom | + and − | Ctrl with the wheel, or the slider on the right |
+| Course map, pause, full screen | M, P, G | |
+| Screenshot, sound on or off | C, N | |
+
+Settings, Controls has three quick settings: **Mouse and keyboard**, **Keyboard** and **Custom**. You can change every key and every mouse action, and your own choices are kept under Custom.
+
+![The controls in Settings](docs/images/settings.jpg)
+
+Keys work together. Sprint and jump gives the longest leap, sprint and slide a long slide, and a kick while sliding trips a rival.
+
+### Controls on a phone
+
+Hold the stick on the left to run and steer. The buttons on the right do the rest, and the violet one is the special move. Drag to look around, and pinch to zoom.
+
+![The game on a phone](docs/images/phone.jpg)
+
+### Points and lives
+
+- Every life holds 50 points. Each 50 points you lose cost a life, with a red flash. At 0 points the level is lost.
+- Fire, rolling snow, falling branches, fountains and broken ice cost 20 points per hit. Thorns and toadstools cost 5.
+- Holes, traps, rivals' kicks, falls, and running into a log, branch or rock cost a life.
+- Food gives points. 50 of them (easy), 100 (mid) or 150 (hard) win a new life.
+- Side missions at the blue lights and the violet challenges of your animal also win a life.
+- A leaf gives a shield against one hit. While you have it, a blue bubble is around your animal.
+
+### What is in your way
+
+| | |
+| --- | --- |
+| ![A fire hoop](docs/images/hoop.jpg) | ![A fountain bursts out of the ground](docs/images/fountain.jpg) |
+| **Fire hoop:** too high to jump. Run through the hoop. Slide under a fire curtain, and run through rock tunnels. | **Fountains:** the water bubbles first, then bursts up. Pass when it is still, or go around. |
+| ![Thin ice on the snow mountain](docs/images/ice.jpg) | ![The treetops challenge](docs/images/treetops.jpg) |
+| **Thin ice:** it cracks when you step on it. Sprint, jump, or go around. | **Challenges:** violet flags mark the start. Every animal has two of its own. |
+
+The small map at the top right shows what comes next: orange means jump, blue slide, red avoid and green go.
+
+### The animals
+
+A special move takes 25 energy. The Special key does it, and so does the combination in the table.
+
+| Animal | Special move | Combination | Challenges |
+| --- | --- | --- | --- |
+| Rusk the fox | Zigzag dash | Slide, then left or right | Thorn maze, Collapsing burrow |
+| Nilo the otter | Torpedo roll | Move down and slide, in water | Against the current, Waterfall ride |
+| Pira the goat | Wall bounce | Jump, and jump again near a rock, log or tree | Cliff ledges, Beam in the wind |
+| Tiko the monkey | Vine chain | Jump, then grab with left or right | Treetops, Swinging fruit |
+| Roan the horse | Gallop leap | Very fast sprint and jump | Wide canyon, Stampede |
+| Kesh the tiger | Pounce | Hold move down, then jump | Sleeping guards, Catch the thief |
+| Oren the lion | Roar | Move down and kick | Hyena pack, Hold the hilltop |
+| Moke the donkey | Double back kick | Stop and kick | Break the rock wall, Cart up the slope |
+| Tembo the elephant | Charge | Sprint and kick | Clear the road, Put out the fires |
+| Twiga the giraffe | Neck sweep | Grab and kick | Fruit of the tall trees, Field of low logs |
+
+### More
+
+- Ten levels, each on easy, mid and hard. Rivals get faster with every level and every difficulty.
+- **Practise alone** runs a course without rivals, and lives do not count.
+- **Add a rider** puts a boy or girl on your animal, with a name and a cartoon face made from a photo. The photo is worked on inside your browser. It is never sent or stored.
+- Settings, Save file writes your settings, levels won, stars and best times to a file, and loads them again.
+
+## For developers
+
+- [Developer guide](docs/DEVELOPERS.md): how the code works, and how to add an animal, a level, an obstacle, a challenge or a special move
+- [Contributing](CONTRIBUTING.md): how to propose a change
+
+## License
+
+No license has been chosen for the game yet, so all rights stay with the author. `game/vendor` holds Three.js, which has the [MIT license](game/vendor/LICENSE).

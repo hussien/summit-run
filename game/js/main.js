@@ -1,0 +1,532 @@
+// Summit Run, round 1: keyboard, camera, screens and what you see of the race.
+import * as THREE from 'three';
+import * as C from './course.js';
+import { Race, ANIMALS, PLAYABLE, autopilot } from './race.js';
+import { makeAnimal, glow } from './animals.js';
+import { makeWorld, THEMES } from './world.js';
+import { makeTrials } from './trials.js';
+import { MOVES, NEEDS, PRICE, TRIALS } from './powers.js';
+import { LEVELS, MODES } from './levels.js';
+import { makeSound } from './sound.js';
+import { drawMap } from './map.js';
+import { makeChart } from './chart.js';
+import { makeStory, scenes, tip } from './story.js';
+import { makeRider, paintFace, SKINS, HAIRS } from './rider.js';
+import { readPhoto, guess, cartoon } from './cartoon.js';
+
+const $ = id => document.getElementById(id), V = () => new THREE.Vector3();
+const canvas = $('view'), renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.12; renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap; renderer.info.autoReset = false;
+const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(58, 1, 0.1, 700);
+
+let race = new Race('rusk', { practice: true, emit: heard }), world = makeWorld(scene, race), pet = null, state = 'choose', chosen = 'rusk', mode = 'race';
+const pets = {}, held = new Set(); let press = {}, zoom = 0.12, zoomTo = 0.12, countdown = 0, tips = {}, shake = 0, clock = 0, pads = 0;
+const at = V(), camAt = V(), camLook = V(), camS = { s: 0, u: 0, y: 0 };
+
+// each place has its own land, so going there builds a new one
+const stage = makeTrials(scene), lay = () => { world.setRound(race); stage.setRound(race); };
+function travel() { if (world.place === C.scene) { stage.setRound(race); return; } const q = world.quality; world.dispose(); world = makeWorld(scene, race); stage.setRound(race); world.storm = () => sound.thunder(); if (q) world.setQuality(q); }
+function dress(id) { if (pet) pet.root.visible = false; pet = pets[id] ||= (() => { const p = makeAnimal(ANIMALS[id].kind, { outline: true }); scene.add(p.root); const move = p.animate; p.animate = (a, dt) => { move(a, dt); p.rider?.pose(a, dt); }; return p; })(); pet.root.visible = true; mount(); }
+
+// Rivals: lighter models without the glowing outline, each with a name tag and a colour on the progress bar.
+const TONES = { rusk: '#ff8a3c', nilo: '#a9764c', pira: '#f3ecdc', tiko: '#c98a4e', dash: '#d9bd8b', brakk: '#e0402c' }, crowd = {}; let runners = [];
+const rival = id => crowd[id] ||= (() => { const m = makeAnimal(ANIMALS[id].kind, { light: true }); scene.add(m.root); m.tag = document.createElement('div'); m.tag.className = 'tag'; m.tag.hidden = true; m.tag.textContent = ANIMALS[id].name; $('tags').append(m.tag); m.meshes = []; m.root.traverse(o => { if (o.isMesh) m.meshes.push(o); }); return m; })();
+function lineUp() {
+  for (const k in crowd) { crowd[k].root.visible = false; crowd[k].tag.hidden = true; } $('dots').textContent = '';
+  runners = race.rivals.map(a => { const m = rival(a.id); m.root.scale.setScalar(1); m.yaw = Math.PI; m.root.rotation.x = 0; const d = document.createElement('i'); d.style.background = TONES[a.id]; d.title = a.name; $('dots').append(d); m.dot = d; return [a, m]; });
+  const me = document.createElement('i'); me.className = 'me'; $('dots').append(me); $('dots').hidden = !runners.length;
+}
+const tv = V();
+function drawRivals(dt) {
+  for (const [a, m] of runners) {
+    const d = Math.hypot(a.s - race.player.s, a.u - race.player.u), shown = !race.practice && a.part === race.part && d < 150 && !(a.down > 0 && a.down < 1.3); m.root.visible = shown;
+    if (shown) { stand(a, m, dt); const near = d < 14; if (m.near !== near) { m.near = near; for (const o of m.meshes) o.castShadow = near; } }
+    tv.copy(m.root.position); tv.y += m.high + 0.75; const away = tv.distanceTo(camera.position); tv.project(camera);
+    const on = shown && !a.tunnel && !a.done && tv.z < 1 && away < 60 && state !== 'done' && state !== 'settings'; m.tag.hidden = !on;
+    if (on) { m.tag.style.transform = `translate(-50%,-100%) translate(${((tv.x + 1) / 2 * innerWidth).toFixed(1)}px,${((1 - tv.y) / 2 * innerHeight).toFixed(1)}px) scale(${Math.max(0.7, Math.min(1.1, 14 / away)).toFixed(2)})`; m.tag.classList.toggle('warn', a.wind > 0); m.tag.textContent = a.wind > 0 ? a.name + ' is about to kick!' : a.name; }
+  }
+}
+
+// ---- keyboard
+const ACTIONS = [['fwd', 'Run', 'ArrowUp'], ['back', 'Stop, walk back', 'ArrowDown'], ['left', 'Left', 'ArrowLeft'], ['right', 'Right', 'ArrowRight'], ['jump', 'Jump', 'a'], ['sprint', 'Sprint: fast, very fast, off', 's'], ['duck', 'Move down', 'z'], ['slide', 'Slide', 'x'], ['grab', 'Grab, let go', 'e'], ['kick', 'Kick', 'f'], ['pause', 'Pause', 'p'], ['full', 'Full screen', 'g'], ['map', 'Course map', 'm'], ['shot', 'Screenshot', 'c'], ['mute', 'Sound on, off', 'n'], ['power', 'Special move', 'q']];
+const saved = (() => { try { return JSON.parse(localStorage.getItem('summit-run')) || {}; } catch { return {}; } })();
+const bind = Object.fromEntries(ACTIONS.map(([k, , d]) => [k, typeof saved.keys?.[k] === 'string' ? saved.keys[k] : d])); const newcomers = has => { for (const n of ['map', 'shot', 'mute', 'power']) if (!has[n] && Object.entries(bind).some(([k, c]) => k !== n && c === bind[n])) bind[n] = [...'mnbvcqtyuiohjkl'].find(c => !Object.values(bind).includes(c)); }; if (saved.keys) newcomers(saved.keys); // these came later than the other keys
+// What the mouse can do. A preset sets the keys and the mouse together; anything you change yourself becomes Custom, which is remembered beside the presets.
+const CLICKS = [['left', 'Left click'], ['left2', 'Double left click'], ['right', 'Right click'], ['right2', 'Double right click'], ['up', 'Wheel forward'], ['down', 'Wheel backward']], MOUSE = { left: 'jump', left2: 'power', right: 'slide', right2: 'kick', up: 'faster', down: 'slower' }, ZOOM = { left: 'none', left2: 'none', right: 'none', right2: 'none', up: 'closer', down: 'wider' };
+const DOES = { none: 'Nothing', faster: 'Sprint faster', slower: 'Slow down', closer: 'Zoom in', wider: 'Zoom out', ...Object.fromEntries(ACTIONS.map(([k, n]) => [k, n])) }, FIRST = Object.fromEntries(ACTIONS.map(([k, , d]) => [k, d])), PRESETS = { mouse: ['Mouse and keyboard', MOUSE], keyboard: ['Keyboard', ZOOM], custom: ['Custom'] };
+const cleanMouse = o => Object.fromEntries(CLICKS.map(([c]) => [c, Object.hasOwn(DOES, o?.[c]) ? o[c] : MOUSE[c]])), usual = keys => ACTIONS.every(([k, , d]) => keys[k] === d); // usual: the keys the game starts with
+let preset = PRESETS[saved.preset] ? saved.preset : usual(bind) ? 'mouse' : 'custom', own = null; const mice = preset === 'keyboard' ? { ...ZOOM } : preset === 'mouse' ? { ...MOUSE } : cleanMouse(saved.mouse);
+let KEYS = {}, look = THEMES[saved.look] ? saved.look : 'green', keep = true;
+if (new Set(Object.values(bind)).size < ACTIONS.length) Object.assign(bind, FIRST); if (saved.own?.keys && ACTIONS.every(([k]) => typeof saved.own.keys[k] === 'string')) own = { keys: Object.fromEntries(ACTIONS.map(([k]) => [k, saved.own.keys[k]])), mouse: cleanMouse(saved.own.mouse) };
+const keepOwn = () => { preset = 'custom'; own = { keys: { ...bind }, mouse: { ...mice } }; }; if (preset === 'custom') keepOwn();
+function usePreset(n) { preset = n; if (n === 'custom') { if (own) { Object.assign(bind, own.keys); Object.assign(mice, own.mouse); } keepOwn(); } else { Object.assign(bind, FIRST); Object.assign(mice, PRESETS[n][1]); } }
+const volume = { on: true, all: 0.8, back: 0.7, fx: 0.8, ...saved.volume }, best = saved.best || {}, seen = saved.seen || {}, times = saved.runs || {}; let lv = LEVELS[saved.level] ? saved.level : 0, hard = MODES[saved.hard] ? saved.hard : 'mid', left = null; // left: who is still in the race after earlier levels
+const sound = makeSound(volume), sceneLook = () => race.level.look || look;
+for (const n of ['pointerdown', 'pointerup', 'keydown']) addEventListener(n, () => sound.wake(), true); // a phone only allows sound once the finger is lifted
+// Phones and tablets: a stick and buttons on the screen. A touch on a computer with a touch screen turns them on as well.
+let touch = matchMedia('(pointer:coarse)').matches;
+// ---- the rider. What you choose stays in this browser; of a photo only the finished cartoon face is kept.
+const okHex = c => /^#[0-9a-f]{6}$/i.test(c), kid = { kind: 'none', name: '', skin: SKINS[1], hair: HAIRS[1], tone: '', face: '' }; { const r = saved.rider || {}; if (['none', 'boy', 'girl'].includes(r.kind)) kid.kind = r.kind; if (typeof r.name === 'string') kid.name = r.name.slice(0, 14); for (const k of ['skin', 'hair', 'tone']) if (okHex(r[k])) kid[k] = r[k]; if (/^data:image\/(png|webp);base64,/.test(r.face)) kid.face = r.face; }
+let facePic = null, photo = null, view = null, riderOf = ''; const picture = document.createElement('canvas'), called = () => kid.kind === 'none' ? '' : kid.name.trim();
+function mount(fresh) { // put the rider on the animal in use
+  const key = kid.kind === 'none' ? '' : [chosen, kid.kind, kid.skin, kid.hair].join(); if (pet.rider && !fresh && riderOf === key) return; for (const k in pets) if (pets[k].rider) { pets[k].rider.dispose(); pets[k].rider = null; } riderOf = key; if (!key) return;
+  paintFace(picture, kid, facePic); picture.photo = !!facePic; pet.rider = makeRider(kid, pet.seat, picture); pet.body.add(pet.rider.root); snap = true;
+}
+const tall = () => Math.max(pet.high, pet.rider?.high || 0);
+const store = () => { try { localStorage.setItem('summit-run', JSON.stringify({ rider: kid, keys: bind, mouse: mice, preset, own, look, volume, best, runs: times, level: lv, hard, seen })); keep = true; } catch { keep = false; } };
+const SIGN = { ArrowUp: '\u2191', ArrowDown: '\u2193', ArrowLeft: '\u2190', ArrowRight: '\u2192', ShiftLeft: 'Shift', ShiftRight: 'Right Shift', Semicolon: ';', Quote: "'", Comma: ',', Period: '.', Slash: '/', Backslash: '\\', BracketLeft: '[', BracketRight: ']', Backquote: '`' };
+const keyName = c => SIGN[c] || (c.length === 1 ? c.toUpperCase() : c.replace(/^Digit/, '').replace(/^Numpad/, 'Pad '));
+const BUTTON = { jump: 'the Jump button', sprint: 'the Sprint button', slide: 'the Slide button', kick: 'the Kick button', grab: 'the Grab button', duck: 'the Move down button', power: 'the violet button', fwd: 'the stick up', back: 'the stick down', left: 'the stick left', right: 'the stick right' };
+const named = k => { const m = CLICKS.find(([c]) => mice[c] === k || (k === 'sprint' && mice[c] === 'faster')); return keyName(bind[k]) + (m ? ` or ${m[1].toLowerCase()}` : ''); }; // the key, and the mouse action where there is one
+const words = text => { const t = text.replace(/\{(\w+)\}/g, (_, k) => touch ? BUTTON[k] : named(k)); return t[0] ? t[0].toUpperCase() + t.slice(1) : t; }; // {jump} in a text becomes the key you chose
+const extra = () => { const l = [['ShiftLeft', 'sprint', 'Left Shift also sprints'], ['Space', 'jump', 'Space also jumps'], ['w', 'fwd', 'W also runs']].filter(([c, k]) => KEYS[c] === k && bind[k] !== c).map(x => x[2]); return l.length ? ' ' + l.join(', ') + '.' : ''; };
+function useKeys() {
+  KEYS = Object.fromEntries(Object.entries(bind).map(([k, c]) => [c, k])); for (const [c, k] of [['Space', 'jump'], ['ShiftLeft', 'sprint'], ['w', 'fwd']]) if (!KEYS[c]) KEYS[c] = k; // second keys, for keyboards that cannot send some combinations
+  for (const e of document.querySelectorAll('.key')) e.querySelector('b').textContent = keyName(bind[e.dataset.k]);
+  $('howto').textContent = touch ? 'Hold the stick on the left to run and steer. The buttons on the right jump, slide, sprint and kick, and the violet one does the special move of your animal. Drag to look around, and pinch to zoom.' : words(`Move with ${['fwd', 'back', 'left', 'right'].map(k => keyName(bind[k])).join(' ')}. {jump} jumps, {sprint} sprints (once for fast, twice for very fast, a third time to stop), {duck} moves down, {slide} slides, {kick} kicks, {power} does the special move of your animal. Use several at once.`); $('combo').textContent = 'Keys work together: sprint and jump for the longest leap, or slide for a long slide, kick while sliding to trip a rival. If your keyboard drops a key when you hold three, use the second keys.' + extra();
+  $('paneKeys').innerHTML = `<div id="presets" role="group" aria-label="Quick setting">${Object.entries(PRESETS).map(([k, [n]]) => `<button id="preset-${k}" aria-pressed="${k === preset}">${n}</button>`).join('')}</div><h3>Mouse</h3>` + CLICKS.map(([c, n]) => `<label class="bind"><span>${n}</span><select id="mouse-${c}">${Object.entries(DOES).map(([k, t]) => `<option value="${k}"${mice[c] === k ? ' selected' : ''}>${t}</option>`).join('')}</select></label>`).join('') + '<p class="fine">Hold the left button and drag to look around. Keys + and \u2212 and the slider on the right also zoom.</p><h3>Keys</h3>' + ACTIONS.map(([k, n]) => `<button class="bind" id="bind-${k}"><span>${n}</span><kbd></kbd></button>`).join('');
+  for (const k in PRESETS) $('preset-' + k).onclick = () => { stopAsk(); usePreset(k); store(); useKeys(); $('preset-' + k).focus(); $('setnote').textContent = { mouse: 'Left click jumps, right click slides, and the wheel changes your speed. The keys work as well.', keyboard: 'Only the keys control the animal. The wheel zooms.', custom: 'Your own controls. Change anything below.' }[k]; };
+  for (const [c, n] of CLICKS) $('mouse-' + c).onchange = e => { mice[c] = e.target.value; keepOwn(); store(); useKeys(); $('mouse-' + c).focus(); $('setnote').textContent = `${n}: ${DOES[mice[c]].toLowerCase()}. This is now your Custom setting.`; };
+  for (const [k] of ACTIONS) { const b = $('bind-' + k); b.querySelector('kbd').textContent = keyName(bind[k]); b.onclick = () => ask(k); }
+}
+let asking = null;
+function ask(k) { stopAsk(); asking = k; const b = $('bind-' + k); b.classList.add('wait'); b.querySelector('kbd').textContent = 'Press a key'; $('setnote').textContent = 'Press the key you want. Esc cancels.'; }
+function stopAsk() { if (!asking) return; const b = $('bind-' + asking); b.classList.remove('wait'); b.querySelector('kbd').textContent = keyName(bind[asking]); asking = null; $('setnote').textContent = ''; }
+function assign(c) {
+  const k = asking, label = a => ACTIONS.find(x => x[0] === a)[1];
+  if (!/^([a-z]|Arrow\w+|Digit\d|Numpad\d|Shift\w+|Space|Enter|Semicolon|Quote|Comma|Period|Slash|Backslash|Bracket\w+|Backquote)$/.test(c)) { $('setnote').textContent = 'That key is used by the browser or the game. Choose another one.'; return; }
+  const other = Object.keys(bind).find(a => a !== k && bind[a] === c), old = bind[k]; bind[k] = c; if (other) bind[other] = old; asking = null; keepOwn(); store(); useKeys(); $('bind-' + k).focus();
+  $('setnote').textContent = (other ? `${label(k)} is now ${keyName(c)}, and ${label(other)} moved to ${keyName(old)}.` : `${label(k)} is now ${keyName(c)}.`) + (keep ? '' : ' Your browser does not let the game remember this for next time.');
+}
+function useLook(id) { look = id; document.documentElement.dataset.look = id; world.setTheme(sceneLook(), race.level); for (const b of document.querySelectorAll('.look')) b.setAttribute('aria-pressed', b.dataset.id === id); }
+$('paneLook').innerHTML = Object.entries(THEMES).map(([id, T]) => `<button class="look" id="look-${id}" data-id="${id}"><i style="background:linear-gradient(120deg,${T.chips[1]} 0 34%,${T.chips[0]} 34% 74%,${T.chips[2]} 74%)"></i>${T.name}</button>`).join('');
+for (const b of document.querySelectorAll('.look')) b.onclick = () => { useLook(b.dataset.id); store(); $('setnote').textContent = keep ? '' : 'Your browser does not let the game remember this for next time.'; };
+let before = 'choose';
+function openSettings() { if (state === 'run' || state === 'count') pause(); before = state; state = 'settings'; $('setnote').textContent = ''; show('settings'); }
+function closeSettings() { stopAsk(); state = before; show(before); }
+function tab(n) { stopAsk(); $('setnote').textContent = ''; for (const t of ['Keys', 'Look', 'Sound', 'File']) { $('pane' + t).hidden = t !== n; $('tab' + t).setAttribute('aria-selected', t === n); } $('keyreset').hidden = $('combo').hidden = n !== 'Keys'; }
+for (const t of ['Keys', 'Look', 'Sound', 'File']) $('tab' + t).onclick = () => tab(t);
+function volumes() { $('mute').textContent = volume.on ? 'Sound is on' : 'Sound is off'; $('mute').setAttribute('aria-pressed', volume.on); $('vback').value = volume.back; $('vfx').value = volume.fx; $('vback').disabled = $('vfx').disabled = !volume.on; sound.level();
+  const n = volume.on ? Math.round(volume.all * 10) : 0; for (const e of document.querySelectorAll('.vall')) e.value = volume.all; for (const e of document.querySelectorAll('.vnum')) e.textContent = volume.on ? n * 10 + '%' : 'off';
+  for (const b of document.querySelectorAll('.mute')) { b.setAttribute('aria-pressed', !n); b.setAttribute('aria-label', n ? 'Turn the sound off' : 'Turn the sound on'); b.title = b.getAttribute('aria-label'); b.classList.toggle('off', !n); }
+  document.querySelectorAll('#vbars i').forEach((e, i) => e.classList.toggle('on', n > i * 2)); }
+const muting = () => { volume.on = !volume.on || !volume.all; if (volume.on && !volume.all) volume.all = 0.5; volumes(); store(); }, louder = d => { if (!volume.on) { volume.on = true; if (d < 0) d = 0; } volume.all = Math.max(0, Math.min(1, Math.round((volume.all + d) * 10) / 10)); volumes(); store(); sound.play('food', { pts: 10 }, race, race.level); };
+for (const b of document.querySelectorAll('.mute')) b.onclick = e => { muting(); e.currentTarget.blur(); }; for (const e of document.querySelectorAll('.vall')) { e.oninput = () => { volume.all = +e.value; volume.on = volume.all > 0; volumes(); }; e.onchange = () => { store(); sound.play('food', { pts: 10 }, race, race.level); }; }
+$('vdown').onclick = e => { louder(-0.1); e.currentTarget.blur(); }; $('vup').onclick = e => { louder(0.1); e.currentTarget.blur(); };
+$('mute').onclick = muting; for (const [id, k] of [['vback', 'back'], ['vfx', 'fx']]) { $(id).oninput = e => { volume[k] = +e.target.value; sound.level(); }; $(id).onchange = () => { store(); if (k === 'fx') sound.play('food', { pts: 10 }, race, race.level); }; }
+volumes(); $('gear').onclick = () => state === 'settings' ? closeSettings() : openSettings(); $('setdone').onclick = closeSettings;
+$('keyreset').onclick = () => { stopAsk(); own = null; usePreset('mouse'); store(); useKeys(); $('setnote').textContent = 'The controls are back to the way they started.'; };
+// Letters go by what is printed on the key, so this also works on keyboards with another layout.
+const letter = e => /^[a-z]$/i.test(e.key) ? e.key.toLowerCase() : /^Key[A-Z]$/.test(e.code) ? e.code[3].toLowerCase() : e.code;
+const NOW = { jump: 'jump', grab: 'grab', kick: 'kick', slide: 'slide', duck: 'down', power: 'power' };
+addEventListener('keydown', e => {
+  if (e.target.matches?.('input:not([type=range])')) return; // typing a name
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
+  if (asking) { e.preventDefault(); if (e.code === 'Escape') stopAsk(); else if (!e.repeat) assign(letter(e)); return; }
+  const c = letter(e), k = KEYS[c];
+  if (k === 'shot') { e.preventDefault(); if (!e.repeat) screenshot(); return; }
+  if (k === 'mute' && state !== 'settings') { if (!e.repeat) { muting(); note(volume.on ? 'Sound on' : 'Sound off', 1.2); } return; }
+  if (state === 'settings') { if (e.code === 'Escape') closeSettings(); return; }
+  if (state === 'choose' && !$('rider').hidden) { if (e.code === 'Escape') closeRider(); return; }
+  if (state === 'story') { if (e.code === 'Escape') story.skip(); else if (k === 'full') { if (!e.repeat) fullscreen(); } else if (['Enter', 'Space', 'ArrowRight'].includes(e.code) || k === 'jump') { e.preventDefault(); if (!e.repeat) story.next(); } return; }
+  if (k === 'full') { if (!e.repeat) fullscreen(); return; }
+  if (k === 'map') { if (!e.repeat) mapOpen ? closeMap() : openMap(); return; }
+  if (mapOpen) { const pan = { left: [90, 0], right: [-90, 0], fwd: [0, 70], back: [0, -70] }[k] || { ArrowLeft: [90, 0], ArrowRight: [-90, 0], ArrowUp: [0, 70], ArrowDown: [0, -70] }[e.code]; if (pan) { e.preventDefault(); chart.pan(...pan); } else if (/^(\+|=)$/.test(e.key) || e.code === 'NumpadAdd') chart.zoom(1.35); else if (/^(-|_)$/.test(e.key) || e.code === 'NumpadSubtract') chart.zoom(1 / 1.35); else if (k === 'pause' || e.code === 'Escape') { if (!e.repeat) closeMap(); } return; }
+  if (k === 'pause' || e.code === 'Escape') { if (!e.repeat) { if (state === 'run' || state === 'count') pause(); else if (state === 'pause') resume(); } return; }
+  if (e.key === '+' || e.key === '=' || e.code === 'NumpadAdd') { setZoom(zoomTo - 0.07); return; }
+  if (e.key === '-' || e.key === '_' || e.code === 'NumpadSubtract') { setZoom(zoomTo + 0.07); return; }
+  if (!k || (state !== 'run' && state !== 'count')) return;
+  e.preventDefault();
+  if (k === 'sprint') { if (!e.repeat) setSprint((sprintOn + 1) % 3); return; }
+  if (!e.repeat) { held.add(k); if (state === 'run' && NOW[k]) press[NOW[k]] = true; light(k, true); }
+});
+addEventListener('keyup', e => { const k = KEYS[letter(e)]; if (k) { held.delete(k); light(k, false); } });
+// Sprint is a switch with two speeds: the first press is fast, the second very fast, the third turns it off. It stays on through a pause and while the animal rests.
+let sprintOn = 0; const sprintKey = document.querySelector('.key[data-k=sprint]'), sprintWord = sprintKey.querySelector('small');
+function setSprint(n) { sprintOn = +n; sprintKey.classList.toggle('lit', n > 0); sprintKey.classList.toggle('max', n === 2); showSprint(); }
+function showSprint() { const rest = sprintOn > 0 && !!race.player.tired, text = rest ? 'Resting' : ['Sprint', 'Fast', 'Very fast'][sprintOn]; sprintKey.classList.toggle('rest', rest); if (sprintWord.textContent !== text) sprintWord.textContent = text; }
+sprintKey.onclick = () => { if (touch) return; if (state === 'run' || state === 'count') setSprint((sprintOn + 1) % 3); };
+const powerKey = document.querySelector('.key[data-k=power]'), powerWord = powerKey.querySelector('small');
+const nameMove = () => { const m = MOVES[race.player.kind]; powerWord.textContent = touch ? m.short : m.name; };
+const drop = () => { held.clear(); for (const b in mouseHeld) delete mouseHeld[b]; knob.style.transform = ''; press = {}; document.querySelectorAll('.key.on').forEach(k => k.classList.remove('on')); };
+const light = (k, on) => document.querySelectorAll(`[data-k="${k}"]`).forEach(e => e.classList.toggle('on', on));
+const setZoom = z => { zoomTo = Math.max(0, Math.min(1, z)); $('zoom').value = zoomTo; };
+// ---- touch: the stick holds the four directions, the buttons do the rest. Every finger counts on its own.
+const zone = $('stickzone'), stick = $('stick'), knob = stick.firstElementChild, REACH = 44; let thumb = null, sx = 0, sy = 0;
+const hold = (k, on) => { if (held.has(k) === on) return; if (on) held.add(k); else held.delete(k); light(k, on); };
+const centreStick = () => { stick.style.left = stick.style.top = ''; knob.style.transform = ''; };
+function aim(e) {
+  let dx = e.clientX - sx, dy = e.clientY - sy, d = Math.hypot(dx, dy) || 1; const far = d - REACH * 1.4;
+  if (far > 0) { sx += dx / d * far; sy += dy / d * far; dx = e.clientX - sx; dy = e.clientY - sy; d = REACH * 1.4; } // the stick follows a thumb that wanders off
+  const r = zone.getBoundingClientRect(), k = Math.min(1, REACH / d), x = dx / d, y = dy / d, on = d > 13;
+  stick.style.left = sx - r.left + 'px'; stick.style.top = sy - r.top + 'px'; knob.style.transform = `translate(${(dx * k).toFixed(1)}px,${(dy * k).toFixed(1)}px)`;
+  hold('left', on && x < -0.38); hold('right', on && x > 0.38); hold('fwd', on && y < -0.38); hold('back', on && y > 0.38);
+}
+zone.addEventListener('pointerdown', e => { if (thumb !== null) return; thumb = e.pointerId; try { zone.setPointerCapture(thumb); } catch {} sx = e.clientX; sy = e.clientY; aim(e); });
+zone.addEventListener('pointermove', e => { if (e.pointerId === thumb) aim(e); });
+for (const n of ['pointerup', 'pointercancel', 'lostpointercapture']) zone.addEventListener(n, e => { if (e.pointerId !== thumb) return; thumb = null; centreStick(); for (const k of ['left', 'right', 'fwd', 'back']) hold(k, false); });
+for (const b of document.querySelectorAll('.act .key')) {
+  const k = b.dataset.k; let finger = null;
+  b.addEventListener('pointerdown', e => { if (!touch || finger !== null || (state !== 'run' && state !== 'count')) return; if (k === 'sprint') { setSprint((sprintOn + 1) % 3); return; } finger = e.pointerId; try { b.setPointerCapture(finger); } catch {} hold(k, true); if (state === 'run' && NOW[k]) press[NOW[k]] = true; });
+  for (const n of ['pointerup', 'pointercancel', 'lostpointercapture']) b.addEventListener(n, e => { if (e.pointerId === finger) { finger = null; hold(k, false); } });
+}
+addEventListener('contextmenu', e => { if (touch || (e.target === canvas && state !== 'choose')) e.preventDefault(); });
+function useTouch() { touch = true; document.body.classList.add('touch'); $('tabKeys').hidden = true; tab('Look'); $('cuse').textContent = 'Drag to move, pinch to zoom. The race waits.'; useKeys(); nameMove(); if (!world.quality) { world.setQuality(1); size(); } }
+addEventListener('pointerdown', e => { if (!touch && e.pointerType === 'touch') useTouch(); }, true);
+// On a phone a race fills the screen, sideways where the browser allows it. Leaving full screen with its button switches that off.
+let fill = true;
+const PAGE = document.documentElement, fullNow = () => document.fullscreenElement || document.webkitFullscreenElement || null, leaveFull = async () => (document.exitFullscreen || document.webkitExitFullscreen)?.call(document);
+async function goFull() { // some Android browsers only know the older name, and some refuse the option
+  const ask = PAGE.requestFullscreen || PAGE.webkitRequestFullscreen; if (!ask) throw Error('no full screen here');
+  try { await ask.call(PAGE, { navigationUI: 'hide' }); } catch (e) { if (fullNow()) return; await ask.call(PAGE); }
+  screen.orientation?.lock?.('landscape')?.catch?.(() => {});
+}
+let toldFull = false;
+function fillScreen() { if (!touch || !fill || fullNow()) return; goFull().then(() => { wantFull = true; }).catch(() => { if (!toldFull) { toldFull = true; note('For full screen, open the game in Chrome', 3.5); } }); }
+// Drag to look around. The view turns back by itself when you run on. Two fingers zoom.
+let yaw = 0, tilt = 0, drag = null; const looks = new Map(); let spread = 0; const apart2 = () => { const [a, b] = [...looks.values()]; return Math.hypot(a[0] - b[0], a[1] - b[1]) || 1; };
+canvas.addEventListener('pointerdown', e => { if (state === 'run') { looks.set(e.pointerId, [e.clientX, e.clientY]); try { canvas.setPointerCapture(e.pointerId); } catch {} drag = [e.clientX, e.clientY]; if (looks.size === 2) spread = apart2(); } });
+canvas.addEventListener('pointermove', e => { if (!looks.has(e.pointerId)) return; looks.set(e.pointerId, [e.clientX, e.clientY]); if (looks.size > 1) { const n = apart2(); setZoom(zoomTo - Math.log(n / spread) * 0.45); spread = n; return; } if (drag) { yaw -= (e.clientX - drag[0]) * 0.006; tilt = Math.max(-0.35, Math.min(1, tilt + (e.clientY - drag[1]) * 0.004)); drag = [e.clientX, e.clientY]; } });
+for (const n of ['pointerup', 'pointercancel']) canvas.addEventListener(n, e => { looks.delete(e.pointerId); drag = looks.size ? [...looks.values()][0] : null; if (drag) return; yaw = Math.atan2(Math.sin(yaw), Math.cos(yaw)); });
+// The mouse. A left click waits a moment, so that a drag can still turn the view; a second click close after the first is a double click.
+const mouseHeld = {}; let click = { b: -1, t: 0 }, waiting = null;
+function mouseDo(k, b) { // b: the button, for actions that last while it is down
+  if (k === 'none') return; if (k === 'shot') return screenshot(); if (k === 'mute') { muting(); return note(volume.on ? 'Sound on' : 'Sound off', 1.2); } if (k === 'full') return fullscreen(); if (k === 'map') return openMap(); if (k === 'pause') return pause();
+  if (k === 'closer' || k === 'wider') return setZoom(zoomTo + (k === 'closer' ? -0.05 : 0.05)); if (k === 'sprint') return setSprint((sprintOn + 1) % 3); if (k === 'faster') return setSprint(Math.min(2, sprintOn + 1));
+  if (k === 'slower') { if (sprintOn) setSprint(sprintOn - 1); else { hold('back', true); clearTimeout(brake); brake = setTimeout(() => hold('back', false), 380); } return; }
+  if (state === 'run' && NOW[k]) press[NOW[k]] = true; hold(k, true); if (b === undefined || mouseHeld[b] === undefined) setTimeout(() => hold(k, false), 90); else mouseHeld[b] = k;
+}
+let brake = 0; const playing = () => state === 'run' || state === 'count', fire = () => { if (!waiting) return; const w = waiting; waiting = null; clearTimeout(w.timer); if (playing()) mouseDo(w.k, w.b); };
+canvas.addEventListener('mousedown', e => {
+  if (touch || !playing() || mapOpen || (e.button !== 0 && e.button !== 2)) return; const b = e.button, n = b ? 'right' : 'left', now = performance.now(), twice = click.b === b && now - click.t < 320 && mice[n + '2'] !== 'none'; click = twice ? { b: -1, t: 0 } : { b, t: now };
+  const k = mice[twice ? n + '2' : n]; mouseHeld[b] = null; if (b || twice) return mouseDo(k, b); if (k !== 'none') { fire(); waiting = { k, b, x: e.clientX, y: e.clientY, timer: setTimeout(fire, 90) }; }
+});
+addEventListener('mousemove', e => { if (waiting && Math.hypot(e.clientX - waiting.x, e.clientY - waiting.y) > 7) { clearTimeout(waiting.timer); waiting = null; click.b = -1; } });
+addEventListener('mouseup', e => { fire(); const k = mouseHeld[e.button]; if (k) { delete mouseHeld[e.button]; setTimeout(() => { if (!Object.values(mouseHeld).includes(k)) hold(k, false); }, 50); } else delete mouseHeld[e.button]; });
+// One notch of the wheel is one step. A trackpad sends many small moves, so they are added up, with a short rest after each step.
+let turned = 0, turnT = 0, restT = 0; canvas.addEventListener('wheel', e => {
+  e.preventDefault(); if (state !== 'run' && state !== 'count') return; const now = performance.now(), d = e.deltaY * (e.deltaMode === 1 ? 33 : e.deltaMode === 2 ? 300 : 1), way = d < 0 ? 'up' : 'down', k = mice[way]; if (e.ctrlKey || e.shiftKey || k === 'closer' || k === 'wider') return setZoom(zoomTo + (k === 'closer' ? -0.05 : k === 'wider' ? 0.05 : Math.sign(e.deltaY) * 0.05));
+  if (now - turnT > 220 || Math.sign(d) !== Math.sign(turned)) { if (Math.sign(d) !== Math.sign(turned)) restT = 0; turned = 0; } turnT = now; if (now < restT) return; turned += d; if (Math.abs(turned) < 40) return; turned = 0; restT = now + 150; mouseDo(k);
+}, { passive: false });
+$('zoom').addEventListener('input', e => { setZoom(+e.target.value); }); $('zoom').addEventListener('change', e => e.target.blur());
+$('zin').onclick = e => { setZoom(zoomTo - 0.1); e.currentTarget.blur(); }; $('zout').onclick = e => { setZoom(zoomTo + 0.1); e.currentTarget.blur(); };
+
+// ---- full screen. The browser itself uses Esc to leave it, so leaving also pauses.
+let wantFull = false;
+async function fullscreen() {
+  try { if (fullNow()) { wantFull = fill = false; await leaveFull(); } else { if (touch) await goFull(); else await (PAGE.requestFullscreen || PAGE.webkitRequestFullscreen).call(PAGE); wantFull = fill = true; } }
+  catch { note(touch ? 'For full screen, open the game in Chrome' : 'This window does not allow full screen. Open the game in its own browser tab and try again.', 5); }
+}
+for (const n of ['fullscreenchange', 'webkitfullscreenchange']) document.addEventListener(n, () => { const on = !!fullNow(); $('full').textContent = $('pfull').textContent = on ? 'Leave full screen' : 'Full screen'; document.body.classList.toggle('full', on); if (!on && wantFull && (state === 'run' || state === 'count')) pause(); wantFull = on; });
+$('pfull').onclick = e => { fullscreen(); e.currentTarget.blur(); };
+$('full').onclick = e => { fullscreen(); e.currentTarget.blur(); };
+document.addEventListener('visibilitychange', () => { if (document.hidden && (state === 'run' || state === 'count')) pause(); });
+addEventListener('blur', () => { drop(); });
+
+// ---- files: a screenshot, and a save file with settings and progress
+let noteT = 0; function note(text, sec = 4) { $('note').textContent = text; $('note').hidden = false; clearTimeout(noteT); noteT = setTimeout(() => { $('note').hidden = true; }, sec * 1000); }
+// On claude.ai a page may only save through the page's download permission; the copy of the game on a computer uses an ordinary download.
+let files = null; const filesReady = window.claude?.use ? claude.use('downloads').then(d => { files = d; }).catch(() => {}) : Promise.resolve(); const plainSave = { async save({ filename, data }) { const a = document.createElement('a'), url = URL.createObjectURL(new Blob([data])); a.href = url; a.download = filename; a.click(); setTimeout(() => URL.revokeObjectURL(url), 9000); return { status: 'saved' }; } };
+let saving = false;
+async function keepFile(filename, data, done) { // call this straight from a click or a key
+  if (saving) return; const to = files || (window.claude?.use ? null : plainSave); if (!to) { note('This view cannot save files. Open the game on claude.ai in a browser and try again.', 6); return; }
+  saving = true; const slow = setTimeout(() => { if (state === 'run' || state === 'count') pause(); if (fullNow()) leaveFull().catch(() => {}); note('Confirm the download to save the file.', 8); }, 900); // a question from the browser may be waiting behind the full screen
+  try { await to.save({ filename, data }); note(done); }
+  catch (e) { note({ declined: 'The file was not saved.', rate_limited: 'Please wait a moment, then try again.', host_unavailable: 'This app cannot save files. Open the game in Chrome to save it.' }[e?.code] || 'The file could not be saved here. Open the game on claude.ai in a browser and try again.', 6); }
+  finally { clearTimeout(slow); saving = false; }
+}
+const stamp = () => { const d = new Date(), z = n => String(n).padStart(2, '0'); return `${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())}-${z(d.getHours())}${z(d.getMinutes())}${z(d.getSeconds())}`; };
+function snapshot() { // the picture itself, with a line below it that says what was going on
+  if (!mapOpen) draw(0); const src = mapOpen ? $('land') : canvas, fit = Math.min(1, 1600 / src.width), W = Math.round(src.width * fit), H = Math.round(src.height * fit), bar = Math.round(Math.max(34, H * 0.065)), cv = document.createElement('canvas'), g = cv.getContext('2d'); cv.width = W; cv.height = H + bar; g.imageSmoothingQuality = 'high'; g.drawImage(src, 0, 0, W, H); // small files can be saved without a question from claude.ai
+  g.fillStyle = '#1d2a18'; g.fillRect(0, H, W, bar); g.fillStyle = '#fbf4e2'; g.textBaseline = 'middle'; const f = n => { g.font = `700 ${n}px 'Alegreya Sans',system-ui,sans-serif`; }, playing = !['choose', 'story'].includes(state === 'settings' ? before : state), who = called() ? `${called()} on ${ANIMALS[chosen].name}` : ANIMALS[chosen].name;
+  const text = ['Summit Run', who, `Level ${lv + 1}, ${MODES[hard].name}`, ...(playing ? [...(race.practice ? [] : [NTH[race.player.done ? race.finished.indexOf(race.player.id) + 1 : race.place()] + ' place']), time(race.time), `${race.earned} points`] : [])].join('   '); let n = bar * 0.56; f(n); const wide = g.measureText(text).width; if (wide > W * 0.96) f(n *= W * 0.96 / wide); g.fillText(text, W * 0.02, H + bar / 2);
+  return cv;
+}
+function screenshot() { const b = atob(snapshot().toDataURL('image/jpeg', 0.85).split(',')[1]), a = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) a[i] = b.charCodeAt(i); $('flash').classList.remove('on'); void $('flash').offsetWidth; $('flash').classList.add('on'); keepFile(`summit-run-${stamp()}.jpg`, a, 'Screenshot saved.'); }
+for (const b of document.querySelectorAll('.shot')) b.onclick = e => { e.currentTarget.blur(); screenshot(); };
+const saveText = () => JSON.stringify({ game: 'Summit Run', version: 2, saved: new Date().toISOString(), settings: { keys: bind, mouse: mice, controls: preset, theme: look, volume, level: lv + 1, difficulty: hard }, progress: { stars: best, bestTimes: times, storySeen: seen }, rider: { kind: kid.kind, name: kid.name, skin: kid.skin, hair: kid.hair } }, null, 2);
+$('savefile').onclick = () => keepFile(`summit-run-save-${stamp()}.json`, saveText(), 'Your save file is ready. Keep it somewhere safe.');
+// Check everything in a file before anything changes. Returns a clean copy, or throws a message for the player.
+const KEYOK = /^([a-z]|Arrow\w+|Digit\d|Numpad\d|Shift\w+|Space|Enter|Semicolon|Quote|Comma|Period|Slash|Backslash|Bracket\w+|Backquote)$/;
+function readSave(text) {
+  const wrong = 'This is not a Summit Run save file. Nothing was changed.', hurt = 'This save file is damaged. Nothing was changed.', obj = o => o !== null && typeof o === 'object' && !Array.isArray(o), own = (o, k) => Object.hasOwn(o, k); let d; try { d = JSON.parse(text); } catch { throw text.includes('"Summit Run"') ? hurt : wrong; }
+  if (!obj(d) || d.game !== 'Summit Run') throw wrong; if (![1, 2].includes(d.version)) throw 'This save file comes from a newer version of the game. Reload the page and try again.'; const { settings: S, progress: P, rider: R } = d; if (!obj(S) || !obj(P) || !obj(R) || !obj(S.keys) || !obj(S.volume) || !obj(P.stars) || !obj(P.bestTimes) || !obj(P.storySeen)) throw hurt;
+  const need = c => { if (!c) throw hurt; }, keys = {}; for (const [k] of ACTIONS) if (own(S.keys, k)) { need(typeof S.keys[k] === 'string' && KEYOK.test(S.keys[k])); keys[k] = S.keys[k]; } need(new Set(Object.values(keys)).size === Object.keys(keys).length);
+  if (S.mouse !== undefined) need(obj(S.mouse) && CLICKS.every(([c]) => own(S.mouse, c) && typeof S.mouse[c] === 'string' && own(DOES, S.mouse[c])));
+  need(own(THEMES, S.theme) && own(MODES, S.difficulty) && Number.isInteger(S.level) && S.level >= 1 && S.level <= LEVELS.length && typeof S.volume.on === 'boolean' && [S.volume.back, S.volume.fx, S.volume.all ?? 0.8].every(v => typeof v === 'number' && v >= 0 && v <= 1));
+  const grid = (o, ok) => { const out = {}; for (const m in MODES) if (own(o, m)) { need(obj(o[m])); out[m] = {}; for (let i = 0; i < LEVELS.length; i++) if (own(o[m], i)) { need(ok(o[m][i])); out[m][i] = o[m][i]; } } return out; }, stars = grid(P.stars, v => Number.isInteger(v) && v >= 0 && v <= 3), timed = grid(P.bestTimes, v => typeof v === 'number' && v > 0 && v < 36000), bestTimes = d.version === 1 ? {} : timed; // in version 1 the races were shorter
+  need(['none', 'boy', 'girl'].includes(R.kind) && typeof R.name === 'string' && okHex(R.skin) && okHex(R.hair)); return { keys, mouse: S.mouse && cleanMouse(S.mouse), controls: ['mouse', 'keyboard', 'custom'].includes(S.controls) ? S.controls : undefined, look: S.theme, volume: { on: S.volume.on, all: S.volume.all ?? 0.8, back: S.volume.back, fx: S.volume.fx }, level: S.level - 1, hard: S.difficulty, stars, times: bestTimes, seen: Object.keys(P.storySeen).filter(k => Object.hasOwn(HOME, k) || k === 'final'), rider: { kind: R.kind, name: R.name.slice(0, 14), skin: R.skin, hair: R.hair } };
+}
+function useSave(d) { // settings come from the file; of the levels won the better result of the two is kept
+  Object.assign(bind, d.keys); for (const [k, , c] of ACTIONS) if (!d.keys[k]) bind[k] = c; newcomers(d.keys); if (new Set(Object.values(bind)).size < ACTIONS.length) for (const [k, , c] of ACTIONS) bind[k] = c; if (usual(bind) && ['mouse', 'keyboard'].includes(d.controls)) usePreset(d.controls); else if (usual(bind) && !d.mouse) usePreset('mouse'); else { if (d.mouse) Object.assign(mice, d.mouse); keepOwn(); } Object.assign(volume, d.volume); Object.assign(kid, d.rider);
+  for (const m in d.stars) for (const i in d.stars[m]) (best[m] ||= {})[i] = Math.max(best[m][i] || 0, d.stars[m][i]); for (const m in d.times) for (const i in d.times[m]) (times[m] ||= {})[i] = Math.min(times[m][i] || 1e9, d.times[m][i]); for (const k of d.seen) seen[k] = 1;
+  $('kidname').value = kid.name; useKeys(); useLook(d.look); volumes(); if (before === 'choose') useLevel(d.level, d.hard); useRider(); store();
+}
+$('loadfile').onclick = () => $('savepick').click();
+$('savepick').onchange = async e => { const f = e.target.files[0]; e.target.value = ''; if (!f) return; try { if (f.size > 1e6) throw 'This is not a Summit Run save file. Nothing was changed.'; const d = readSave(await f.text()); useSave(d); const n = Object.values(best).reduce((a, m) => a + Object.keys(m).length, 0); $('setnote').textContent = `Loaded. ${n} ${n === 1 ? 'level' : 'levels'} won.` + (keep ? '' : ' Your browser does not let the game remember this for next time.'); } catch (x) { $('setnote').textContent = typeof x === 'string' ? x : 'This file could not be read. Nothing was changed.'; } };
+
+// ---- screens
+function show(name) { for (const s of ['choose', 'rider', 'pause', 'done', 'settings', 'chart', 'story']) $(s).hidden = s !== name; document.body.classList.toggle('playing', !name); sound.hold(name === 'pause' || name === 'chart'); if (name) $(name).querySelector('.main')?.focus({ preventScroll: true }); }
+function pause() { state = 'pause'; drop(); show('pause'); $('ptime').textContent = time(race.time); }
+// ---- the course map. The race waits while it is open.
+const chart = makeChart($('land')); let mapOpen = false, mapFrom = 'run';
+function openMap() { if (state !== 'run' && state !== 'count' && state !== 'pause') return; mapFrom = state; pause(); mapOpen = true; show('chart'); $('cname').textContent = `Level ${lv + 1}, ${race.level.name}`; chart.whole(); chart.draw(race, TONES); }
+function closeMap() { mapOpen = false; if (mapFrom === 'pause') show('pause'); else resume(); }
+{ const cv = $('land'), on = new Map(); let wide = 0; const at = e => { const r = cv.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; }, apart = () => { const [a, b] = [...on.values()]; return Math.hypot(a[0] - b[0], a[1] - b[1]); };
+  cv.addEventListener('pointerdown', e => { on.set(e.pointerId, at(e)); try { cv.setPointerCapture(e.pointerId); } catch {} if (on.size === 2) wide = apart(); });
+  cv.addEventListener('pointermove', e => { const was = on.get(e.pointerId); if (!was) return; const q = at(e); on.set(e.pointerId, q); if (on.size === 1) chart.pan(q[0] - was[0], q[1] - was[1]); else { const n = apart(), [a, b] = [...on.values()]; chart.zoom(n / wide, (a[0] + b[0]) / 2, (a[1] + b[1]) / 2); wide = n; } });
+  for (const n of ['pointerup', 'pointercancel']) cv.addEventListener(n, e => on.delete(e.pointerId));
+  cv.addEventListener('wheel', e => { e.preventDefault(); chart.zoom(Math.exp(-Math.max(-120, Math.min(120, e.deltaY)) * 0.003), ...at(e)); }, { passive: false }); }
+$('mapb').onclick = $('pmap').onclick = openMap; $('cclose').onclick = closeMap; $('cin').onclick = () => chart.zoom(1.6); $('cout').onclick = () => chart.zoom(1 / 1.6); $('call').onclick = () => chart.whole(); $('cme').onclick = () => chart.find(race);
+function resume() { ticks = 4; show(null); canvas.focus(); state = 'count'; countdown = 3; }
+function start(id, seed, how = mode, level = lv, diff = hard) { // every start is a new round with its own course
+  chosen = id; mode = how; lv = level; hard = diff; const L = LEVELS[lv], roster = left && left.who === id && left.level === lv && left.hard === hard ? left.ids : undefined; race = new Race(id, { practice: mode === 'practice', trials: !window.SummitRun?.plain, emit: heard, seed, level: L, mode: MODES[hard], roster }); $('field').textContent = race.all.length; $('lname').textContent = `Level ${lv + 1}, ${MODES[hard].name}`; ticks = 4; document.body.classList.toggle('racing', mode === 'race'); lineUp(); if (world.place === C.scene) lay(); else travel(); world.setTheme(sceneLook(), L); clearBubbles(); nameMove(); swoosh.visible = false; tips = {}; hints = HINTS(); dark = 0; held.clear(); press = {}; setSprint(false); yaw = tilt = 0;
+  dress(id); follow(1); show(null); canvas.focus(); state = 'count'; countdown = 3; $('who').textContent = called() ? `${called()} on ${ANIMALS[id].name}` : ANIMALS[id].name; say(L.news, 5.5, `Level ${lv + 1}: ${L.name}`);
+}
+// ---- choosing a level and how hard it is
+let ticks = 0;
+$('modes').innerHTML = Object.entries(MODES).map(([k, m]) => `<button id="mode-${k}">${m.name}</button>`).join(''); $('levels').innerHTML = LEVELS.map((l, i) => `<button class="level" id="level-${i + 1}" title="${l.name}"><b>${i + 1}</b><small></small></button>`).join('');
+function useLevel(i, h = hard) {
+  lv = i; hard = h; race = new Race(chosen, { practice: true, trials: false, emit: heard, level: LEVELS[lv], mode: MODES[hard] }); lineUp(); travel(); world.setTheme(sceneLook(), race.level); const L = LEVELS[lv];
+  for (const k in MODES) $('mode-' + k).setAttribute('aria-pressed', k === hard); LEVELS.forEach((l, n) => { const b = $('level-' + (n + 1)), s = best[hard]?.[n]; b.setAttribute('aria-pressed', n === lv); b.setAttribute('aria-label', `Level ${n + 1}, ${l.name}${s === undefined ? '' : `, passed with ${s} stars`}`); b.lastChild.textContent = s === undefined ? '' : '\u2605'.repeat(s) || '\u2713'; });
+  $('lnews').textContent = `${lv + 1}. ${L.name}. ${L.news}. ${MODES[hard].lives} lives, ${L.rivals} ${L.rivals === 1 ? 'rival' : 'rivals'}.${times[hard]?.[lv] ? ` Your best time is ${time(times[hard][lv])}.` : ''}`;
+}
+for (const k in MODES) $('mode-' + k).onclick = () => { useLevel(lv, k); store(); }; LEVELS.forEach((l, i) => $('level-' + (i + 1)).onclick = () => { useLevel(i); store(); });
+// ---- the story: a scene before each new place, one before the last race and one at the end
+const story = makeStory({ scene, camera, get: () => ({ race, world }), model: rival, own: id => { dress(id); return pet; }, hush() { if (pet) pet.root.visible = false; for (const k in crowd) { crowd[k].root.visible = false; crowd[k].tag.hidden = true; } swoosh.visible = false; } });
+const HOME = { forest: 0, lake: 2, cliffs: 4, snow: 6, summit: 8 }, sky = s => ({ ...LEVELS[0], scene: undefined, snow: s.snow || 0, look: s.look });
+story.setup = (place, s) => { race = new Race(chosen, { practice: true, trials: false, seed: 11, emit: heard, level: { ...sky(s), scene: place } }); race.items = []; runners = []; if (world.place === C.scene) lay(); else travel(); story.dress(s); };
+story.dress = s => { race.level = { ...sky(s), scene: C.scene }; world.setTheme(s.look, race.level); };
+story.sound = type => sound.play(type === 'win' ? 'missionEnd' : type, type === 'win' ? { state: 'won' } : { ...race.player }, race, race.level);
+story.onshot = q => { $('tsay').textContent = q.say || ''; $('twho').textContent = q.who || ''; $('twho').hidden = !q.who; $('tnext').textContent = story.shot === story.count - 1 ? (after || 'Go on') : 'Next'; $('tnum').textContent = `${story.shot + 1} of ${story.count}`; };
+const chapter = (i, any) => i === 9 ? 'final' : any || i % 2 === 0 ? LEVELS[i].scene : null; let after = '';
+function cast() { // who is still running, and who went out last
+  const all = new Race(chosen, { practice: false, level: { ...LEVELS[0], scene: C.scene }, seed: 1 }).rivals.map(r => r.id), fair = all.filter(i => i !== 'brakk'), order = ['dash', ...fair.filter(i => i !== 'dash')], gone = left && left.who === chosen && left.ids ? fair.filter(i => !left.ids.includes(i)) : order.slice(0, Math.floor(lv / 2)); if (left?.out && gone.includes(left.out)) gone.push(...gone.splice(gone.indexOf(left.out), 1));
+  return { me: chosen, rivals: all, friends: gone, left: fair.filter(i => !gone.includes(i)) };
+}
+function tell(name, then, label = '') {
+  const list = [].concat(name).flatMap(n => scenes(cast())[n]); after = label; clearBubbles(); $('msg').classList.remove('on'); sayT = 0; drop(); for (const i of ['ahead', 'mission', 'under', 'air', 'gust']) $(i).hidden = true; show('story'); state = 'story'; document.body.classList.add('telling'); canvas.focus({ preventScroll: true });
+  story.play(list, chosen, () => { document.body.classList.remove('telling'); $('fade').style.opacity = 0; for (const n of [].concat(name)) seen[n] = 1; store(); then(); });
+}
+function begin(level) { const c = chapter(level); lv = level; if (c && !seen[c]) tell(c, () => start(chosen, undefined, 'race', level), 'Race'); else start(chosen, undefined, 'race', level); }
+$('tnext').onclick = e => { e.currentTarget.blur(); story.next(); }; $('tskip').onclick = () => story.skip();
+const EATS = { berry: 'berries', egg: 'eggs', fish: 'fish', meat: 'meat', grass: 'grass', leaves: 'leaves', apple: 'apples', carrot: 'carrots', banana: 'bananas', melon: 'melons' };
+$('cards').innerHTML = PLAYABLE.map(id => `<button class="card" id="pick-${id}"><b>${ANIMALS[id].name}</b><span>${ANIMALS[id].kind}</span></button>`).join('');
+// ---- choosing the rider
+const chips = (id, list, key) => { $(id).innerHTML = list.map((c, i) => `<button class="chip" style="background:${c}" aria-label="${key === 'skin' ? 'Skin' : 'Hair'} colour ${i + 1}"></button>`).join(''); [...$(id).children].forEach((b, i) => { b.onclick = () => { kid[key] = list[i]; useRider(); }; }); };
+chips('skins', SKINS, 'skin'); chips('hairs', HAIRS, 'hair');
+function useRider(keepIt = true) {
+  mount(true); for (const k of ['none', 'boy', 'girl']) $('kid-' + k).setAttribute('aria-pressed', kid.kind === k); for (const [id, l, k] of [['skins', SKINS, 'skin'], ['hairs', HAIRS, 'hair']]) [...$(id).children].forEach((b, i) => b.setAttribute('aria-pressed', kid[k] === l[i]));
+  $('kidmore').hidden = kid.kind === 'none'; $('skinrow').hidden = !!facePic; $('unphoto').hidden = !facePic; $('crop').hidden = !photo; $('ride').textContent = kid.kind === 'none' ? 'Add a rider' : `Rider: ${kid.name.trim() || (kid.kind === 'boy' ? 'boy' : 'girl')}`; if (keepIt) store();
+}
+function openRider() { show('rider'); useRider(false); }
+function closeRider() { if (photo) $('photonote').textContent = ''; photo = view = null; useRider(); show('choose'); }
+$('ride').onclick = openRider; $('riderdone').onclick = closeRider; for (const k of ['none', 'boy', 'girl']) $('kid-' + k).onclick = () => { kid.kind = k; useRider(); };
+$('kidname').value = kid.name; $('kidname').oninput = e => { kid.name = e.target.value; useRider(); }; $('kidname').onkeydown = e => { if (e.key === 'Enter') e.target.blur(); };
+$('pickphoto').onclick = () => $('photofile').click(); $('takephoto').onclick = () => $('photocam').click();
+for (const id of ['photofile', 'photocam']) $(id).onchange = async e => { const f = e.target.files[0]; e.target.value = ''; if (!f) return; $('photonote').textContent = 'Drawing the face'; try { photo = await readPhoto(f); } catch { photo = null; $('photonote').textContent = 'This picture could not be opened. Try a JPG or PNG photo.'; $('crop').hidden = true; return; } view = guess(photo); $('photonote').textContent = 'Drag and zoom until the face fills the oval.'; redraw(); $('crop').scrollIntoView({ block: 'end' }); };
+$('unphoto').onclick = () => { photo = view = facePic = null; kid.face = kid.tone = ''; $('photonote').textContent = 'The photo and its cartoon face are removed.'; useRider(); };
+let drawing = 0; const redraw = () => { drawing ||= requestAnimationFrame(() => { drawing = 0; if (!photo) return; showCrop(); const c = cartoon(photo, view); facePic = c.face; kid.tone = c.tone; kid.face = c.face.toDataURL('image/webp', 0.9); useRider(); }); };
+function showCrop() { const cv = $('cropper'), g = cv.getContext('2d'), n = cv.width, k = n / view.size; g.fillStyle = '#10160c'; g.fillRect(0, 0, n, n); g.drawImage(photo, n / 2 - view.x * k, n / 2 - view.y * k, photo.width * k, photo.height * k); g.fillStyle = 'rgba(10,16,8,.55)'; g.beginPath(); g.rect(0, 0, n, n); g.moveTo(n * 0.88, n / 2); g.ellipse(n / 2, n / 2, n * 0.38, n * 0.47, 0, 0, 7, true); g.fill('evenodd'); g.strokeStyle = '#ffc65c'; g.lineWidth = 5; g.beginPath(); g.ellipse(n / 2, n / 2, n * 0.38, n * 0.47, 0, 0, 7); g.stroke(); }
+function frameFace(dx, dy, f = 1) { const most = Math.max(photo.width, photo.height) * 1.3; view.size = Math.max(40, Math.min(most, view.size / f)); const m = view.size / $('cropper').clientWidth; view.x = Math.max(0, Math.min(photo.width, view.x - dx * m)); view.y = Math.max(0, Math.min(photo.height, view.y - dy * m)); redraw(); }
+{ const cv = $('cropper'), on = new Map(); let wide = 0; const apart = () => { const [a, b] = [...on.values()]; return Math.hypot(a[0] - b[0], a[1] - b[1]) || 1; };
+  cv.addEventListener('pointerdown', e => { on.set(e.pointerId, [e.clientX, e.clientY]); try { cv.setPointerCapture(e.pointerId); } catch {} if (on.size === 2) wide = apart(); });
+  cv.addEventListener('pointermove', e => { const was = on.get(e.pointerId); if (!was || !photo) return; on.set(e.pointerId, [e.clientX, e.clientY]); if (on.size === 1) frameFace(e.clientX - was[0], e.clientY - was[1]); else { const n = apart(); frameFace(0, 0, n / wide); wide = n; } });
+  for (const n of ['pointerup', 'pointercancel']) cv.addEventListener(n, e => on.delete(e.pointerId)); cv.addEventListener('wheel', e => { e.preventDefault(); if (photo) frameFace(0, 0, Math.exp(-e.deltaY * 0.0015)); }, { passive: false }); }
+$('facein').onclick = () => photo && frameFace(0, 0, 1.12); $('faceout').onclick = () => photo && frameFace(0, 0, 1 / 1.12); $('cropdone').onclick = () => { photo = view = null; $('photonote').textContent = ''; useRider(); };
+if (kid.face) { const i = new Image(); i.onload = () => { if (facePic || !kid.face) return; facePic = i; useRider(false); }; i.onerror = () => { kid.face = kid.tone = ''; }; i.src = kid.face; }
+// the rider's name and face, over the head at the start of a race
+const badge = document.createElement('div'); badge.className = 'tag mine'; badge.hidden = true; badge.append(document.createElement('canvas'), document.createElement('span')); badge.lastChild.dir = 'auto'; $('tags').append(badge); let badgeOf = '';
+function portrait(cv) { cv.width = cv.height = 96; const g = cv.getContext('2d'); g.fillStyle = kid.hair; g.beginPath(); g.arc(48, 48, 48, 0, 7); g.fill(); g.save(); g.beginPath(); g.ellipse(48, 54, 37, 42, 0, 0, 7); g.clip(); g.drawImage(picture, 4, 4, 88, 96); g.restore(); }
+function drawBadge() { const on = !!called() && !!pet.rider && (state === 'count' || (state === 'run' && race.time < 4)); badge.hidden = !on; if (!on) { badgeOf = ''; return; } if (badgeOf !== riderOf + kid.name) { badgeOf = riderOf + kid.name; portrait(badge.firstChild); badge.lastChild.textContent = called(); } tv.copy(at); tv.y += tall() + 0.3; tv.project(camera); badge.style.transform = `translate(-50%,-100%) translate(${((tv.x + 1) / 2 * innerWidth).toFixed(1)}px,${((1 - tv.y) / 2 * innerHeight).toFixed(1)}px)`; }
+function pick(id) { chosen = id; dress(id); for (const q of PLAYABLE) $('pick-' + q).setAttribute('aria-pressed', q === id); const A = ANIMALS[id]; $('go').textContent = `Race as ${A.name}`; $('about').textContent = `${A.strength}. Eats ${EATS[A.food[0]]} and ${EATS[A.food[1]]}. Special move: ${MOVES[A.kind].name.toLowerCase()}, ${MOVES[A.kind].what}.`; }
+for (const id of PLAYABLE) $('pick-' + id).onclick = () => pick(id);
+$('go').onclick = () => { fillScreen(); begin(lv); }; $('tale').onclick = () => tell(chapter(lv, true), () => { state = 'choose'; useLevel(lv); dress(chosen); show('choose'); }); $('practice').onclick = () => { fillScreen(); start(chosen, undefined, 'practice'); };
+$('restart').onclick = () => start(chosen); $('again').onclick = () => mode === 'race' ? begin(nextUp) : start(chosen, undefined, mode, nextUp); $('replay').onclick = () => start(chosen);
+let nextUp = 0;
+$('resume').onclick = () => { fillScreen(); resume(); };
+for (const b of ['swap', 'swap2']) $(b).onclick = () => { state = 'choose'; useLevel(lv); clearBubbles(); dress(chosen); show('choose'); };
+$('pauseb').onclick = () => { if (state === 'run' || state === 'count') pause(); };
+const time = t => `${Math.floor(t / 60)}:${(t % 60).toFixed(1).padStart(4, '0')}`;
+// Points float up in a bubble above the animal and are gone after three seconds.
+const bubbles = []; const bv = V();
+function bubble(pts) { const e = document.createElement('div'); e.className = pts > 10 ? 'bubble rich' : pts < 0 ? 'bubble minus' : 'bubble'; e.textContent = pts < 0 ? '\u2212' + -pts : '+' + pts; $('bubbles').append(e); const n = bubbles.length ? (bubbles.at(-1).n + 1) % 4 : 0; bubbles.push({ e, t: 0, n }); }
+function clearBubbles() { for (const b of bubbles.splice(0)) b.e.remove(); }
+function floatBubbles() { for (const b of bubbles) { const k = b.t / 3; bv.copy(at); bv.y += tall() + 0.35; bv.project(camera); const x = (bv.x + 1) / 2 * innerWidth + [-46, 46, -84, 84][b.n] * (0.5 + k * 0.6) + Math.sin(b.t * 3 + b.n) * 7, y = (1 - bv.y) / 2 * innerHeight - k * innerHeight * 0.26; b.e.style.transform = `translate(-50%,-50%) translate(${x.toFixed(1)}px,${y.toFixed(1)}px) scale(${Math.min(1, 0.4 + b.t * 4).toFixed(2)})`; b.e.style.opacity = Math.min(1, (3 - b.t) * 1.6); } }
+// A bright arc shows where the tail swings.
+const swoosh = new THREE.Mesh(new THREE.RingGeometry(0.8, 2.3, 28, 1, 0, Math.PI * 0.75).rotateX(-Math.PI / 2), new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, uniforms: { k: { value: 0 }, dir: { value: 1 } }, vertexShader: 'varying vec3 q; void main(){ q=position; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }', fragmentShader: 'uniform float k; varying vec3 q; void main(){ float r=length(q.xz),a=atan(-q.z,q.x)/2.356; float band=smoothstep(.8,1.9,r)*(1.-smoothstep(2.1,2.3,r)); float tail=smoothstep(k-.75,k,a)*(1.-step(k,a)); gl_FragColor=vec4(1.,.93,.70,band*tail*.75*(1.-smoothstep(.8,1.3,k))); }' }));
+swoosh.visible = false; swoosh.renderOrder = 3; scene.add(swoosh); let swT = 0, swDir = 1;
+function sweep(dt) { if (!swoosh.visible) return; swT += dt; swoosh.material.uniforms.k.value = swT / 0.3; swoosh.position.copy(at); swoosh.position.y += 0.55; swoosh.rotation.y = pet.yaw + Math.PI / 2; swoosh.scale.set(1, 1, 1); swoosh.scale.z = swDir; if (swT > 0.42) swoosh.visible = false; }
+let sayT = 0; function say(text, sec = 2.6, brief = text) { $('msg').textContent = words(touch ? brief : text); $('msg').classList.add('on'); sayT = touch ? Math.min(2, sec) : sec; } // brief: a few words for the small screen of a phone
+const JOB = { acorns: 'Jump for 5 acorns', chick: 'Lead the chick home', pearls: 'Dive for 3 pearls', turtle: 'Kick the 3 weeds', bell: 'Ring the bell', egg: 'Carry the egg up', lanterns: 'Light 3 lanterns', flags: 'Slide through 6 flags', snares: 'Kick 3 traps', eagle: 'Wake the eagle' };
+const FAIL = { time: ['Time is up', 'Time is up'], around: ['You went around it', 'You went around'], roof: ['The roof came down', 'The roof came down'], missed: ['You did not finish it', 'Not finished'], rocks: ['Too many rocks', 'Too many rocks'], fell: ['You fell off', 'You fell off'], canyon: ['You fell short and climbed out', 'Too short!'], herd: ['The herd ran over you', 'The herd got you'], woke: ['The guards woke up', 'They woke up!'], gone: ['The thief got away', 'The thief got away'], logs: ['You touched too many logs', 'Too many touched'] };
+const OUCH = [[/trap/i, 'Trap'], [/kicked you/i, 'Kicked'], [/fire/i, 'Fire'], [/hole/i, 'Hole'], [/avalanche|snow/i, 'Avalanche'], [/branch/i, 'Branch'], [/root/i, 'Roots'], [/log/i, 'Log'], [/rock/i, 'Rock'], [/stump/i, 'Stump'], [/pike/i, 'Pike'], [/\bair\b/i, 'No air'], [/fell/i, 'You fell']], ouch = why => (OUCH.find(([r]) => r.test(why.split('.')[0])) || [0, 'Ouch'])[1];
+
+// ---- what happened in the race
+function heard(type, d) {
+  if (!world || (d?.isPlayer === false && d.part !== race.part && type !== 'finish')) return;
+  const p = race.player, w = (a = p) => C.toWorld(a.s, a.u, a.y, V()), white = race.level.snow; sound.play(type, d, race, race.level);
+  if (type === 'plant') { world.bits.burst(C.toWorld(d.it.s, d.it.u, C.ground(d.it.s, d.it.u) + 0.4, V()), d.it.type === 'thorn' ? '#5f8f3c' : '#e8d9c0', 16, 3.5); if (d.cost) bubble(-d.cost); }
+  if (type === 'knock') { world.bits.burst(C.toWorld(d.it.s, d.it.u, C.ground(d.it.s, d.it.u) + 0.6, V()), d.it.type === 'ball' || (d.it.type === 'roll' && !d.it.hot) ? '#ffffff' : d.it.type === 'roll' ? '#ff8a2a' : '#8a6a45', 30, 5); shake = 0.35; if (d.cost) bubble(-d.cost); say(`That cost ${d.cost} points. ${d.it.type === 'fall' ? 'Go around the red circle' : 'Move out of its way'}`, 2.4, `\u2212${d.cost} points`); }
+  if (type === 'gush') { world.bits.burst(C.toWorld(d.s, d.u, C.ground(d.s, d.u) + 0.5, V()), '#e4f6ff', 14, 6); if (Math.abs(d.s - p.s) < 9) shake = Math.max(shake, 0.12); }
+  if (type === 'soak') { world.bits.burst(w(), '#dff4ff', 40, 7); shake = 0.4; bubble(-d.cost); say(`The fountain cost ${d.cost} points. Pass when it is still, or go around`, 2.6, `Fountain: \u2212${d.cost} points`); }
+  if (type === 'cracking') { world.bits.burst(w(), '#eaf8ff', 12, 3); if (!tips.cracking) { tips.cracking = 1; say('The ice is cracking. Get off it, fast!', 2, 'It cracks! Run!'); } }
+  if (type === 'icebreak') { world.bits.burst(C.toWorld(d.s, d.u, C.ground(d.s, d.u) + 0.4, V()), '#d5efff', 30, 5); if (Math.abs(d.s - p.s) < 12) shake = Math.max(shake, 0.3); }
+  if (type === 'dunk') { world.bits.burst(w(), '#bfe4f5', 36, 6); shake = 0.45; bubble(-d.cost); say(`You fell through the ice. It cost ${d.cost} points. Sprint or jump over it`, 2.8, `Cold water: \u2212${d.cost} points`); }
+  if (type === 'burn') { world.hit(d.it); world.bits.burst(w(), '#ff8a2a', 34, 5); shake = 0.45; bubble(-d.cost); say(d.it.type === 'ring' ? `The fire cost ${d.cost} points. Go through the hoop, a jump is not high enough` : `The fire cost ${d.cost} points. Slide under it with {slide}, a jump is not high enough`, 3, `Fire: \u2212${d.cost} points`); }
+  if (type === 'debt') { const n = p.lives; say(`50 points lost, so you lose a life. ${n > 0 ? `${n} ${n === 1 ? 'life' : 'lives'} left` : 'No lives left'}`, 4, n > 0 ? `${n} ${n === 1 ? 'life' : 'lives'} left` : 'No lives left'); pulse(); shake = 0.8; const a = $('alert'); a.classList.remove('on'); void a.offsetWidth; a.classList.add('on'); }
+  if (type === 'rolling' && !tips.rolling) { tips.rolling = 1; say(`${d.hot ? 'A ball of fire' : 'A snowball'} is rolling at you. Move to the side`, 3.2, d.hot ? 'Fireball! Move aside' : 'Snowball! Move aside'); }
+  if (type === 'power') { const m = MOVES[p.kind]; world.bits.burst(w(), '#c79bff', 22, 5); if (p.kind === 'elephant' || p.kind === 'lion') shake = 0.45; if (!tips.power) { tips.power = 1; say(`${m.name}! It takes ${PRICE} energy`, 2.6, `${m.name}!`); } }
+  if (type === 'weary') say(d.why === 'rock' ? 'Nothing here to bounce off. Get close to a rock, a log or a tree' : `The ${MOVES[p.kind].name.toLowerCase()} needs ${PRICE} energy. Rest a little or eat`, 2.4, d.why === 'rock' ? 'Nothing to bounce off' : 'Not enough energy');
+  if (type === 'rivalMove') { world.bits.burst(w(d), '#c79bff', 14, 4); if (Math.abs(d.s - p.s) < 30 && !tips['move-' + d.id]) { tips['move-' + d.id] = 1; say(`${d.name} uses a special move`, 2.4, `${d.name}: special move`); } }
+  if (type === 'trial') { say(`${d.name}. ${TRIALS[d.id].goal}`, 4.6, TRIALS[d.id].brief); world.bits.burst(w(), '#c79bff', 34, 6); }
+  if (type === 'trialEnd') { if (d.state === 'won') { say(`${d.name}: you did it! ${race.practice ? 'In a race this wins a life' : d.gave ? 'You win a life' : 'You already have as many lives as you can carry'}`, 4.5, race.practice || !d.gave ? 'Challenge won!' : 'Won! One more life'); world.bits.burst(w(), '#ffd873', 60, 8); if (d.gave) pulse(); } else if (d.why !== 'hit') { const [long, brief] = FAIL[d.why] || FAIL.missed; say(`${long}. No life this time, run on`, 3.4, brief); } }
+  if (type === 'chip') { world.bits.burst(C.toWorld(d.s - 0.8, d.u, C.ground(d.s, d.u) + 1.2, V()), d.w.kind === 'pile' ? '#8a6a45' : '#a29a8c', 20, 5); shake = 0.3; }
+  if (type === 'puff') shake = Math.max(shake, 0.15);
+  if (type === 'wall' && TRIALS[d.id]) { shake = 0.3; world.bits.burst(w(), ['maze', 'treetops'].includes(d.id) ? '#5f8f3c' : '#9a9080', 14, 3.5); } else if (type === 'wall') { shake = 0.3; world.bits.burst(w(), d.type === 'raft' ? '#cfe6e6' : '#9a9080', 14, 3.5); if (d.type === 'raft') say('Floating logs block the way. Hold {duck} to dive under them', 3.2, 'Hold Down to dive'); else say('Solid rock. Find the opening and run through it', 3, 'Go to the opening'); }
+  if (type === 'life') { say(`${race.goal} points of food win you a life. It adds 50 points`, 3.6, 'New life!'); world.bits.burst(w(), '#ff8a70', 40, 6); pulse(); }
+  if (type === 'part') { lay(); dark = 1; snap = true; yaw = tilt = 0; hints = HINTS(); swoosh.visible = false; say(d === race.ends.length - 1 ? 'The last part. The finish is at the lake' : `Part ${d + 1} of ${race.ends.length}`, 3, d === race.ends.length - 1 ? 'Last part!' : `Part ${d + 1} of ${race.ends.length}`); }
+  if (type === 'gust') { $('gust').textContent = d.dir < 0 ? '\u2190 Wind' : 'Wind \u2192'; $('gust').hidden = false; }
+  if (type === 'avalanche') { say('Avalanche behind you! Press {sprint} to sprint', 4, 'Avalanche! Sprint!'); shake = 0.8; }
+  if (type === 'rumble' && !tips.ball) { tips.ball = 1; say('A snowball is rolling down from the right. Jump it with {jump}', 3.5, 'Snowball! Jump!'); }
+  if (type === 'eagle') say('The eagle carries you ahead!', 3.5, 'The eagle carries you');
+  if (type === 'crack') world.bits.burst(C.toWorld(d.s, d.u, C.ground(d.s, d.u) + 11, V()), '#8a6a45', 14, 4);
+  if (type === 'thud') { world.bits.burst(C.toWorld(d.s, d.u, C.ground(d.s, d.u) + 0.3, V()), white ? '#ffffff' : '#a98c63', 26, 5); if (Math.abs(d.s - p.s) < 14) shake = Math.max(shake, 0.25); }
+  if (d && d.id && d !== p && Math.abs(d.s - p.s) < 60) {
+    if (type === 'splash') world.bits.burst(w(d), '#cfe6e6', 30, 7);
+    if (type === 'kicked') { world.bits.burst(w(d), '#ffe2a0', 16, 4); say(`You slowed ${d.name} down`, 2.6, `${d.name} is slowed`); }
+    if (type === 'snort' || type === 'tunnelOut') world.bits.burst(w(d), '#d9cdb8', 10, 2.5);
+    if (type === 'dashDown') say('Brakk kicked Dash off the log!', 3, 'Dash is down');
+  }
+  if (type === 'step' && d.isPlayer) world.bits.burst(w(), d.inMud ? '#3a2a1c' : white ? '#ffffff' : race.level.rain ? '#cfdde2' : '#a98c63', (d.sprinting ? 4 : 2) + Math.round(heat * 4), (d.inMud ? 3 : 1.8) + heat);
+  if (type === 'land') world.bits.burst(w(), white ? '#ffffff' : '#a98c63', 9, 2.6);
+  if (type === 'food') { world.bits.burst(w(), d.pts > 10 ? '#ffd873' : '#fff0c0', d.pts > 10 ? 16 : 7, 3); bubble(d.pts); }
+  if (type === 'mission') { say(`${d.goal} before ${ANIMALS[d.rivalId].name}'s time runs out`, 3.4, JOB[d.id]); world.bits.burst(w(), '#8fd8ff', 26, 5); }
+  if (type === 'acorn') world.bits.burst(C.toWorld(d.s, d.u, (race.missions.find(m => m.state === 'on')?.high ? p.y : C.ground(d.s, d.u)) + (d.y ?? 2.7), V()), '#ffc65c', 16, 4);
+  if (type === 'missionEnd') { const r = ANIMALS[d.rivalId].name; if (d.state === 'won') { say(`You beat ${r} by ${d.by.toFixed(1)} seconds. ${d.gave ? 'You win a life' : 'You already have as many lives as you can carry'}`, 4.5, d.gave ? 'You win a life!' : 'Mission won!'); world.bits.burst(w(), '#ff8a70', 40, 6); pulse(); } else if (d.why !== 'hit') say(d.why === 'time' ? `${r} was faster. No life this time` : 'You ran on, so the mission is over', 3.6, 'Mission lost'); }
+  if (type === 'leaf') say('Leaf shield: it takes the next hit for you', 2.6, 'Shield on');
+  if (type === 'kick' && d.isPlayer) { world.bits.burst(w(), '#a98c63', 8, 3); if (d.kickDir === 'left' || d.kickDir === 'right') { swDir = d.kickDir === 'left' ? -1 : 1; swT = 0; swoosh.visible = true; } }
+  if (type === 'smash') world.bits.burst(C.toWorld(d.s, d.u, C.ground(d.s, d.u) + 0.4, V()), d.type === 'roll' ? d.hot ? '#ff8a2a' : '#ffffff' : '#8a6a45', 26, 5);
+  if (type === 'splash' && d === p) world.bits.burst(w(), '#cfe6e6', 34, 7);
+  if (type === 'shield') { say('The leaf shield took the hit', 2.6, 'Shield used'); if (d) world.hit(d); shake = 0.4; }
+  if (type === 'hurt') { say(race.practice ? d.why : `${d.why}. ${d.lives > 0 ? `${d.lives} ${d.lives === 1 ? 'life' : 'lives'} left` : 'No lives left'}`, 3.6, race.practice ? ouch(d.why) + '!' : `${ouch(d.why)}! ${d.lives > 0 ? `${d.lives} ${d.lives === 1 ? 'life' : 'lives'} left` : 'No lives left'}`); pulse(); shake = 0.6; $('hurt').classList.remove('on'); void $('hurt').offsetWidth; $('hurt').classList.add('on'); if (d.item) { world.hit(d.item); world.bits.burst(w(), '#ff5a40', 16, 4); } }
+  if (type === 'respawn') { snap = true; yaw = tilt = 0; }
+  if (type === 'bump') { world.hitTree(d); shake = 0.25; world.bits.burst(w(), '#8a6a45', 10, 3); }
+  if (type === 'slide') world.bits.burst(w(), '#a98c63', 14, 3);
+  if (type === 'found') { say(`You found ${d.name[0].toLowerCase() + d.name.slice(1)}. ${race.found.length} of ${C.PLACES.length} places`, 4.5, `Found ${race.found.length} of ${C.PLACES.length} places`); world.bits.burst(w(), '#ffd873', 40, 6); }
+  if (type === 'launch') world.bits.burst(w(), '#7fa03f', 18, 4);
+  if (type === 'over') finish(d);
+}
+const pulse = () => { $('lives').classList.remove('lost'); void $('lives').offsetWidth; $('lives').classList.add('lost'); };
+const NTH = ['', '1st', '2nd', '3rd', '4th', '5th', '6th'];
+function finish(d) {
+  const p = race.player, last = d.dead || d.last, L = race.level, more = !last && !race.practice && lv < 9; nextUp = more ? lv + 1 : lv; state = 'done'; drop(); clearBubbles(); $('dtime').textContent = time(d.time); $('dhits').textContent = p.lost; $('dpts').textContent = race.earned; $('order').innerHTML = ''; $('stars').hidden = race.practice || last; const won = race.missions.filter(m => m.state === 'won').length; $('stars').innerHTML = [[d.place === 1, 'First place'], [won === 2, `${won} of 2 missions`], [!p.lost, p.lost ? 'Lives lost' : 'No life lost']].map(([on, t]) => `<li class="${on ? 'on' : ''}"><b aria-hidden="true">&#9733;</b>${t}<span class="sr">${on ? ', star earned' : ', no star'}</span></li>`).join('');
+  $('dtip').textContent = '';
+  if (race.practice) { $('dhead').textContent = 'You reached the finish'; $('dnote').textContent = ''; $('replay').hidden = true; $('again').textContent = 'Practise again'; }
+  else {
+    $('dhead').textContent = d.dead ? 'No lives left' : d.place === 1 ? `You won level ${lv + 1}` : d.last ? 'You finished last' : `You finished ${NTH[d.place]}`;
+    $('dnote').textContent = d.dead ? `${words(d.why)}. Play the level again, on a new course.` : d.last ? lv === 9 ? 'Brakk reached the dam first. The water stays blocked, and the sky over Highwood turns grey.' : 'The last runner does not go on, so you play this level again.' : lv === 9 ? `You passed all ten levels on ${MODES[hard].name}.` : `${lv % 2 ? `${ANIMALS[d.out].name} came last and is out of the race. ` : ''}Next is level ${lv + 2}, ${LEVELS[lv + 1].name}. ${LEVELS[lv + 1].news}.`;
+    if (!last) { const o = times[hard] ||= {}; if (!o[lv] || d.time < o[lv]) o[lv] = Math.round(d.time * 10) / 10; const s = (d.place === 1) + (won === 2) + !p.lost; (best[hard] ||= {})[lv] = Math.max(best[hard][lv] || 0, s); if (more) { const ids = race.rivals.map(r => r.id); left = { who: p.id, hard, level: lv + 1, out: d.out, ids: lv % 2 ? ids.filter(i => i !== d.out) : ids }; } store(); }
+    $('again').textContent = last ? 'Try again' : more ? 'Next level' : 'Race again'; $('replay').hidden = !more; if (d.order) $('order').innerHTML = d.order.map(id => `<li${id === p.id ? ' class="me"' : ''}>${ANIMALS[id].name} the ${ANIMALS[id].kind}</li>`).join('');
+  }
+  $('dface').hidden = !pet.rider; $('dname').textContent = ''; if (pet.rider) { portrait($('dpic')); $('dname').textContent = called() ? `${called()} on ${ANIMALS[p.id].name}` : ''; } // the name is typed by the player, so it only ever goes in as text
+  if (last) { $('dtip').textContent = `Tumo says: \u201c${words(tip(d.why, d))}\u201d`; if (lv === 9 && d.last) world.setTheme('green', { ...L, rain: 0.35, storm: false, view: 0.7 }); }
+  if (!race.practice && !last && lv === 9) { const run = race, stars = Object.values(best[hard]).reduce((a, b) => a + b, 0); show(null); tell(stars === 30 ? ['ending', 'extra'] : ['ending'], () => { race = run; travel(); lay(); lineUp(); dress(run.player.id); world.setTheme('sky', { ...L, rain: 0, storm: false, view: 1.2 }); state = 'done'; snap = true; show('done'); }, 'See your result'); return; }
+  show('done');
+}
+// [where, key to light up, what to say, the same in a few words for a phone, which part of the race]
+const HINTS = () => {
+  const first = f => race.items.find(f)?.s ?? 9999, j = first(i => i.type === 'log' || i.type === 'roots'), b = first(i => i.type === 'branch'), jobs = race.missions;
+  return [[4, 'fwd', 'Hold {fwd} to run', 'Stick up to run'], [30, 'left', '{left} and {right} steer. You can leave the path and explore', 'Lean the stick to steer'], [Math.max(36, j - 17), 'jump', 'Something lies across the path: press {jump} to jump', 'Jump!'], [126, 'right', 'A golden light between the trees marks a place to find', 'Gold light: a place to find'], [Math.max(36, b - 17), 'slide', 'Low branch ahead: press {slide} to slide under it, or jump over', 'Slide or jump!'],
+    [78, 'sprint', 'Press {sprint} to sprint fast, again for very fast, and once more to stop', 'Sprint: tap once or twice'], [100, 'power', `Your special move is the ${MOVES[race.player.kind].name.toLowerCase()}: ${MOVES[race.player.kind].how}. Or press {power}`, `Violet button: ${MOVES[race.player.kind].name.toLowerCase()}`], ...(race.practice ? [] : [[52, 'left', `Each life holds 50 points. ${race.goal} points of food win a new life`, `Food: ${race.goal} = 1 life`], [296, 'left', 'Blue light marks a side mission. Win it to gain a life', 'Blue light: side mission'], ...jobs.slice(1).map(m => [704, 'left', `The next blue light: ${m.name.toLowerCase().replace('brakk', 'Brakk')}`, 'Blue light: side mission', 1])]),
+    [398, 'kick', '{kick} kicks ahead. With {left} or {right} it swings the tail, with {back} it kicks back', 'Kick also hits rivals'], [418, 'fwd', 'Jump the stream, stay on a log, or take the ramp on the right', 'Jump the stream'], [500, 'right', 'There is a root tunnel on the right. Can you find it?', 'Tunnel on the right'], [664, 'grab', 'Gap ahead: press {grab} near a vine to grab it. A sprinting jump can clear it too' + (C.scene === 'summit' ? ', and there is a rope bridge on the right' : ''), 'Grab a vine!'], [848, 'right', 'Climb the log on the right for the high path', 'High path on the right']].filter(h => (h[4] || 0) === race.part);
+};
+// The first time something new comes up ahead, in any part of the race.
+const NEWS = { ring: ['fwd', 'Fire ahead, too high to jump. Run through the hoop', 'Run through the hoop'], flame: ['slide', 'Fire ahead, too high to jump. Press {slide} to slide under it', 'Slide under the fire'], cave: ['fwd', 'Rock ahead. Run through the tunnel', 'Run through the tunnel'], geyser: ['fwd', 'Water bursts out of the ground. Run past when it is still, or go around', 'Fountain! Go around'], thin: ['sprint', 'Thin ice ahead. Cross it fast, jump over it, or go around', 'Thin ice! Be fast'], raft: ['duck', 'Swim across. Hold {duck} to dive under the floating logs', 'Hold Down to dive'] };
+
+// ---- camera
+let hints = [], dark = 0; let snap = true; const off = V();
+function follow(dt) {
+  const p = race.player, k = zoom, inside = p.tunnel || race.caves.some(c => p.s > c.s + 0.5 && p.s < c.s + c.len + 7 && Math.abs(p.u - c.gate) < 4), big = ANIMALS[p.id].size, dist = inside ? 4.2 * big : 5.2 * big + k * k * 46 + k * 7, high = inside ? 1.5 : (pet.rider ? 0.35 : 0) + 2.5 * big + k * 8 + k * k * 52, r = snap ? 1 : Math.min(1, dt * 7);
+  camS.s = p.s; camS.u += ((inside ? p.u : Math.abs(p.u) > 9.5 ? p.u - Math.sign(p.u) * 9.5 * (0.25 + k * 0.5) : p.u * (0.75 - k * 0.5)) - camS.u) * r; camS.y += (p.y - camS.y) * (snap ? 1 : Math.min(1, dt * (p.swing ? 3 : 6)));
+  const bs = p.s - dist, base = Math.max(camS.y, C.ground(bs, camS.u) - (C.inTrench(bs) ? 0 : 1.2));
+  camAt.set(C.centre(bs) * (1 - k * 0.6) + C.centre(p.s) * k * 0.6 + camS.u, base + high, -bs);
+  const ahead = 5 + k * 9; camLook.set(C.centre(p.s + ahead) * 0.6 + C.centre(p.s) * 0.4 + camS.u, camS.y + 1.1 - k * 1.5, -(p.s + ahead * (1 - k * 0.6)));
+  if (!drag && Math.hypot(p.vs, p.vu) > 2) { const f = Math.exp(-dt * 1.6); yaw *= f; tilt *= f; }
+  if (Math.abs(yaw) > 0.002 || Math.abs(tilt) > 0.002) { off.copy(camAt).sub(at); const c = Math.cos(yaw), n = Math.sin(yaw); camAt.set(at.x + off.x * c + off.z * n, at.y + off.y + tilt * dist, at.z - off.x * n + off.z * c); camLook.lerp(off.copy(at).add({ x: 0, y: 1.1, z: 0 }), Math.min(1, Math.abs(yaw) * 1.5 + Math.abs(tilt))); }
+  if (!inside) { const cs = -camAt.z, gy = C.land(cs, camAt.x - C.centre(cs)) + 1; if (camAt.y < gy) camAt.y = gy; }
+  if ((p.deep || 0) > 0.6) { camAt.y = Math.min(camAt.y, C.level(p.s, p.u) - 0.45, camS.y + 1.6); camAt.y = Math.max(camAt.y, C.ground(-camAt.z, camAt.x - C.centre(-camAt.z)) + 0.5); camLook.y = camS.y + 0.5; }
+  if (shake > 0) { shake -= dt; camAt.x += Math.sin(clock * 61) * shake * 0.22; camAt.y += Math.sin(clock * 53) * shake * 0.18; }
+  if (heat > 0.5 && !still && dt) { const j = (heat - 0.5) * 0.09 * Math.min(1, p.vs / 9); camAt.x += Math.sin(clock * 23) * j; camAt.y += Math.sin(clock * 31) * j; } // the ground shakes a little
+  camera.position.copy(camAt); camera.lookAt(camLook); if (heat > 0.5 && !still) camera.rotateZ(Math.sin(clock * 1.7) * 0.012 * heat); snap = false;
+  const fov = 58 + (p.sprinting ? 9 : p.slide > 0 ? 6 : 0) + (still ? 0 : heat * 6); if (Math.abs(camera.fov - fov) > 0.05) { camera.fov += (fov - camera.fov) * Math.min(1, dt * 5); camera.updateProjectionMatrix(); }
+}
+function stand(p, m, dt) { // put an animal on the ground, facing the way it runs
+  const o = m.root; C.toWorld(p.s, p.u, p.y, o.position); o.position.y += 0.05; m.yaw ??= Math.PI;
+  const back = p.stun > 0 || p.kick > 0, wx = p.vu + C.slope(p.s) * p.vs, face = Math.hypot(p.vs, p.vu) > 0.6 && !back ? Math.atan2(wx, -p.vs) : m.yaw; m.yaw += Math.atan2(Math.sin(face - m.yaw), Math.cos(face - m.yaw)) * Math.min(1, dt * 11); o.rotation.order = 'YXZ'; o.rotation.y = m.yaw;
+  const c = Math.cos(m.yaw) * 0.6, n = Math.sin(m.yaw) * 0.6, lean = p.grounded && !p.swing ? Math.atan((C.surface(p.s - c, p.u + n, p.y + 0.4).y - C.surface(p.s + c, p.u - n, p.y + 0.4).y) / 1.2) : 0; o.rotation.x += (-Math.max(-0.5, Math.min(0.5, lean)) - o.rotation.x) * Math.min(1, dt * 10);
+  if (p.swing) o.position.y -= 0.9;
+  m.animate(p, dt);
+}
+function placePet(dt) {
+  const p = race.player; C.toWorld(p.s, p.u, p.y, at); stand(p, pet, dt); pet.root.visible = !(p.safe > 0 && !p.stun && state === 'run' && Math.sin(clock * 26) > 0.55);
+  glow.power.value = 1 + (p.sprinting ? 0.35 : 0) + heat * (0.25 + 0.4 * throb);
+}
+
+// ---- main loop
+function tick(dt) {
+  clock += dt; glow.time.value += dt; zoom += (zoomTo - zoom) * Math.min(1, dt * 6);
+  if (state === 'count') { countdown -= dt; const n = Math.max(0, Math.ceil(countdown)); if (n !== ticks) { ticks = n; sound.play('count', n, race, race.level); } $('count').textContent = countdown > 0 ? Math.ceil(countdown) : ''; if (countdown <= 0) state = 'run'; } else $('count').textContent = '';
+  if (state === 'story') story.step(dt);
+  if (state === 'run') {
+    const i = {}; for (const k of held) i[k] = true; i.sprint = sprintOn; race.step(dt, i, press); press = {};
+    const s = race.player.s, soon = race.trials.find(t => t.part === race.part && t.state === 'open' && t.s > s && t.s - s < 34), fresh = race.items.find(o => NEWS[o.type] && !tips[o.type] && o.s > s && o.s - s < (o.type === 'raft' ? 26 : 38)), told = [...hints]; if (fresh) told.unshift([0, ...NEWS[fresh.type], race.part, fresh.type]); if (soon) { const m = MOVES[race.player.kind]; told.unshift([0, 'power', `Violet flags ahead: ${soon.name.toLowerCase()}. ` + (TRIALS[soon.id].tip ? `Use your ${m.name.toLowerCase()}: ${m.how}, or {power}` : 'Run between them to win a life'), TRIALS[soon.id].tip ? m.brief : 'Go between the violet flags', race.part, 'trial-' + soon.id]); }
+    for (const [hs, key, text, brief, , id = text] of told) if ((id !== text || (s >= hs && s < hs + 40)) && !tips[id]) { tips[id] = 1; say(text, 4.5, brief); document.querySelectorAll('.hint').forEach(e => e.classList.remove('hint')); stick.classList.toggle('hint', !NOW[key] && key !== 'sprint'); document.querySelectorAll(`[data-k="${key}"]`).forEach(e => e.classList.add('hint')); break; }
+  }
+  if (state !== 'pause' && state !== 'settings') for (let i = bubbles.length - 1; i >= 0; i--) if ((bubbles[i].t += dt) >= 3) { bubbles[i].e.remove(); bubbles.splice(i, 1); }
+  if (sayT > 0 && state !== 'pause' && state !== 'settings') { sayT -= dt; if (sayT <= 0) { $('msg').classList.remove('on'); document.querySelectorAll('.hint').forEach(e => e.classList.remove('hint')); } }
+}
+let frames = 0; const clampS = (p, T) => Math.max(0, Math.min(1, (p.s - T.s) / T.len));
+function hud() { const p = race.player; showSprint(); const wet = (p.deep || 0) > 0.6; $('under').hidden = !wet; $('air').hidden = !(state === 'run' && (p.swim && (p.air ?? 100) < 99.5)); $('airbar').style.width = (p.air ?? 100) + '%'; if (!race.gust || race.gust.state === 'still' || state !== 'run') $('gust').hidden = true; else $('gust').classList.toggle('blow', race.gust.state === 'blow'); if (mapOpen) chart.draw(race, TONES); else if (state !== 'choose' && frames++ % 2 === 0) drawMap($('lanes'), race, TONES, clock); $('ahead').hidden = state === 'choose' || state === 'settings' || state === 'done' || state === 'pause'; $('clock').textContent = time(race.time); $('energy').style.width = p.energy + '%'; $('energy').classList.toggle('tired', !!p.tired); $('speed').textContent = Math.round(Math.hypot(p.vs, p.vu) * 3.6); $('dist').textContent = Math.max(0, Math.round(race.total - race.far(p))); $('bar').style.width = Math.min(100, race.far(p) / race.total * 100) + '%'; $('shield').hidden = !p.shield; $('found').textContent = race.found.length; $('pts').textContent = race.practice ? race.points : race.store; $('pts').parentNode.classList.toggle('low', !race.practice && race.store <= 50); $('food').hidden = race.practice; $('food').textContent = touch ? `Food ${race.points} of ${race.goal}` : `Food ${race.points} of ${race.goal} for a new life`;
+  const job = race.missions.find(m => m.state === 'on'), T = race.trial; powerKey.classList.toggle('rest', p.energy < PRICE || p.powerCool > 0); $('mission').classList.toggle('trial', !!T); $('mission').hidden = (!job && !T) || state === 'done' || state === 'settings' || state === 'pause';
+  if (T) { const n = NEEDS(T), w = T.wind; if (w && state === 'run') { $('gust').hidden = false; $('gust').textContent = w < 0 ? '\u2190 Wind' : 'Wind \u2192'; $('gust').classList.add('blow'); }
+    const [text, k] = T.loud !== undefined ? ['Noise', T.loud] : T.hold ? [`Hold on: ${Math.max(0, T.hold - T.held).toFixed(1)} s`, T.held / T.hold] : T.pull !== undefined ? ['Strength', T.pull] : T.front !== undefined ? [`The roof is ${Math.max(0, Math.round(p.s - T.front))} m behind`, (p.s - T.front) / 14] : T.gap !== undefined ? [`The herd is ${Math.max(0, Math.round(T.gap))} m behind`, T.gap / 14] : n ? [`${T.got.length} of ${n}`, 0] : T.may ? [`Hits ${T.count}, ${T.may} allowed`, 1 - T.count / (T.may + 1)] : ['', 0], left = T.time ? Math.max(0, T.time - T.t) : 0;
+    $('mname').textContent = T.name; $('mtime').textContent = [text, left ? `${left.toFixed(1)} s left` : ''].filter(Boolean).join(', '); $('mbar').style.width = Math.max(0, Math.min(1, T.loud !== undefined || !left ? k || clampS(p, T) : left / T.time)) * 100 + '%'; $('mission').classList.toggle('late', T.loud > 0.6 || (left > 0 && left < 3)); }
+  else if (job) { $('mname').textContent = job.aim ? `${job.label} ${job.got.length} of ${job.marks.length}` : job.id === 'acorns' ? `Acorns ${job.got.length} of 5` : race.chick.lost ? 'The chick is waiting for you' : `Chick: ${Math.max(0, Math.round(job.nest[0] - race.chick.s))} m to the nest`; $('mtime').textContent = `You ${job.t.toFixed(1)} s, ${ANIMALS[job.rivalId].name} ${job.rivalTime.toFixed(1)} s`; $('mbar').style.width = Math.max(0, 100 - job.t / job.rivalTime * 100) + '%'; $('mission').classList.toggle('late', job.rivalTime - job.t < 3); }
+  if (race.practice) return; $('place').textContent = NTH[p.done ? race.finished.indexOf(p.id) + 1 : race.place()]; if ($('lives').dataset.n != p.lives + hard) { $('lives').dataset.n = p.lives + hard; $('lives').innerHTML = p.lives > 5 ? `<i>&#9829;</i> &times; ${p.lives}` : '<i>&#9829;</i>'.repeat(Math.max(0, p.lives)) + '<i class="gone">&#9829;</i>'.repeat(Math.max(0, race.mode.lives - p.lives)); $('lives').setAttribute('aria-label', p.lives + ' lives'); }
+  const x = v => Math.min(100, Math.max(0, v / race.total * 100)) + '%'; for (const [a, m] of runners) { m.dot.style.left = x(race.far(a)); m.dot.style.opacity = a.tunnel ? 0.35 : 1; } $('dots').lastChild.style.left = x(race.far(p)); }
+function choosing(dt) { // the animal stands in the light and the camera walks around it
+  const p = race.player, close = pet.rider && !$('rider').hidden; if (pet.rider) { pet.rider.wave = !close || !photo; pet.rider.turn = Math.PI * 0.18 + Math.sin(clock * 0.25) * 0.55 - 0.25; } p.s = 14; p.u = 0; p.vs = 0; p.y = C.ground(14, 0); placePet(dt); const a = Math.PI * 0.18 + Math.sin(clock * 0.25) * 0.55, narrow = innerWidth < 760 && innerHeight > innerWidth, high = tall(), d = (narrow ? 4.4 : 3.5) * Math.max(1, high / 1.15 * 0.95, ANIMALS[chosen].size * 1.12); pet.root.rotation.y = 0.25; pet.yaw = Math.PI;
+  camera.position.set(at.x + Math.sin(a) * d, at.y + 0.65 + high * 0.55, at.z + Math.cos(a) * d); camera.fov = 46; camera.updateProjectionMatrix(); camera.lookAt(at.x - (narrow ? 0 : 0.27 * d * Math.cos(a)), at.y + (narrow ? high * 0.75 - d / 4.4 : high * 0.55), at.z + (narrow ? 0 : 0.27 * d * Math.sin(a))); snap = true;
+  if (close) { const e = narrow ? 2.6 : 2, y = at.y + pet.rider.high - 0.28, b = 0.55 + Math.sin(clock * 0.4) * 0.3, z = pet.seat.z; pet.rider.turn = b - 0.25; camera.position.set(at.x + z * 0.25 + Math.sin(b) * e, y + 0.18, at.z + z + Math.cos(b) * e); camera.lookAt(at.x + z * 0.25 - (narrow ? 0 : 0.3 * e * Math.cos(b)), y - (narrow ? e * 0.26 : 0), at.z + z + (narrow ? 0 : 0.3 * e * Math.sin(b))); } // near enough to see the face you are making
+}
+// How tight the race is, from 0 to 1, for everything you see: light, wind, leaves, camera and the edges of the screen.
+const still = matchMedia('(prefers-reduced-motion:reduce)').matches; let heat = 0, throb = 0;
+function warm(dt) {
+  const to = state === 'choose' || state === 'done' || state === 'story' ? 0 : race.intensity; heat += (to - heat) * Math.min(1, dt * 1.6); throb = still ? 0.5 : Math.pow(0.5 + 0.5 * Math.sin(clock * (heat > 0.68 ? 8.3 : 5.2)), 3);
+  $('edge').style.opacity = state === 'run' || state === 'count' ? (heat * (0.62 + 0.38 * throb)).toFixed(3) : 0; const m = heat > 0.68 ? 'intense' : heat > 0.3 ? 'tense' : 'calm'; if (document.body.dataset.mood !== m) document.body.dataset.mood = m;
+}
+function draw(dt) {
+  if (state !== 'story') { if (state !== 'pause' && state !== 'settings') dark = Math.max(0, dark - dt * 1.5); $('fade').style.opacity = Math.min(1, dark * 1.4).toFixed(2); }
+  warm(state === 'pause' || state === 'settings' ? 0 : dt);
+  const at0 = state === 'settings' ? before : state;
+  stage.hide(state === 'story'); if (state === 'story') { story.draw(dt, still); camera.updateMatrixWorld(); world.update(dt, camera.position, story.look, race, true, 0); sound.update(dt, race, race.level, race.level.look === 'night', false); renderer.info.reset(); renderer.render(scene, camera); $('fade').style.opacity = story.dark.toFixed(3); $('tbar').style.width = story.progress * 100 + '%'; return; }
+  if (at0 === 'choose') choosing(dt); else { if (pet.rider) pet.rider.wave = false; placePet(at0 === 'pause' || at0 === 'done' ? 0 : dt); follow(at0 === 'pause' ? 0 : dt); }
+  camera.updateMatrixWorld(); drawRivals(at0 === 'pause' || at0 === 'done' ? 0 : dt);
+  world.update(at0 === 'pause' ? 0 : dt, camera.position, at, race, Math.abs(yaw) > 0.7, heat); sound.update(dt, race, race.level, sceneLook() === 'night', state === 'run'); renderer.info.reset(); sweep(at0 === 'pause' ? 0 : dt); stage.update(at0 === 'pause' || at0 === 'settings' ? 0 : dt, race, pet, at); renderer.render(scene, camera); hud(); floatBubbles(); drawBadge();
+}
+function size() { const w = innerWidth, h = innerHeight; renderer.setPixelRatio(Math.min(devicePixelRatio, [1.75, 1.25, 1, 0.75][world.quality])); renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix(); }
+addEventListener('resize', size);
+let last = 0, rest = 0, slow = 0, manual = false;
+function frame(now) {
+  if (manual) return; requestAnimationFrame(frame);
+  const real = Math.min(0.25, (now - last) / 1000 || 0.016); last = now; rest = Math.min(0.1, rest + real);
+  while (rest >= 1 / 60) { tick(1 / 60); rest -= 1 / 60; }
+  draw(Math.min(0.05, real));
+  slow = real > 0.03 ? slow + real : Math.max(0, slow - real * 0.5); // below about 33 frames a second for 3 seconds: simplify
+  if (slow > 3 && world.quality < (touch ? 3 : 2) && state === 'run') { world.setQuality(world.quality + 1); size(); slow = 0; }
+}
+useKeys(); useLook(look); pick('rusk'); useLevel(lv); world.storm = () => sound.thunder(); size(); if (touch) useTouch(); useRider(false); show('choose'); $('load').remove(); requestAnimationFrame(frame);
+
+// For the automatic tests: step the game by hand instead of in real time.
+window.SummitRun = { auto: autopilot, stage, lay, get race() { return race; }, get state() { return state; }, get zoom() { return zoom; }, get sprint() { return sprintOn; }, set sprint(on) { setSprint(+on); }, chart, story, tell, begin, seen, get heat() { return heat; }, get mapOpen() { return mapOpen; }, get touch() { return touch; }, held, kid, times, saveText, readSave, snapshot, set files(f) { files = f; },  get pet() { return pet; }, get view() { return view; }, get photo() { return photo; }, useRider, camera, renderer, scene, get world() { return world; }, autopilot, C, toPart(n) { for (const a of race.all) a.part = n; race.enter(n); heard('part', n); }, stop() { manual = true; }, go() { manual = false; last = performance.now(); requestAnimationFrame(frame); }, step(n = 1) { for (let i = 0; i < n; i++) tick(1 / 60); }, draw, start: (id, seed, how = 'practice', level = 0, diff = 'mid') => start(id, seed, how, level, diff), pick, useLevel, sound, volume, best, LEVELS, bubbles, crowd, useLook, bind };

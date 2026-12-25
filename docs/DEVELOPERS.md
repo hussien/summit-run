@@ -1,0 +1,332 @@
+# Developer guide
+
+1. [Quick start](#quick-start)
+2. [Files](#files)
+3. [How it fits together](#how-it-fits-together)
+4. [Where things are: s, u and y](#where-things-are-s-u-and-y)
+5. [One step of a race](#one-step-of-a-race)
+6. [Events](#events)
+7. [Recipes](#recipes): [level](#change-or-add-a-level), [difficulty](#change-how-hard-it-is), [animal](#add-an-animal), [obstacle](#add-an-obstacle), [special move](#add-a-special-move), [challenge](#add-a-challenge), [side mission](#add-a-side-mission), [key or mouse action](#add-a-key-or-a-mouse-action), [sound](#add-a-sound), [theme](#add-a-theme), [story scene](#add-a-story-scene)
+8. [Saved data](#saved-data)
+9. [Tests](#tests)
+10. [Speed and memory](#speed-and-memory)
+11. [Things that surprise people](#things-that-surprise-people)
+
+## Quick start
+
+```
+npm start                          # http://localhost:8080
+npm install                        # only for the tests
+npx playwright install chromium    # the browser that the tests use
+npm test                           # everything
+npm test -- move rules             # only some groups
+npm run pictures                   # takes the pictures of the README again
+```
+
+There is no build step. Change a file in `game/js`, reload the page, and you see it.
+
+The console of the page has `SummitRun`, which the tests also use. For example:
+
+```js
+SummitRun.start('oren', 5, 'race', 6, 'hard')  // animal, seed, 'race' or 'practice', level from 0, difficulty
+SummitRun.race.player.lives = 9
+SummitRun.race.player.s = 600                  // go to metre 600
+SummitRun.stop(); SummitRun.step(60); SummitRun.draw(0.016)  // stop the clock, step one second by hand, draw
+SummitRun.go()                                 // let it run again
+SummitRun.plain = true                         // no violet challenges in the next race
+```
+
+## Files
+
+| File | What it does | Uses Three.js |
+| --- | --- | --- |
+| `game/index.html` | All screens, buttons and styles | |
+| `game/js/main.js` | Puts everything together: keys, mouse, touch, camera, screens, messages, settings, save file, the loop | yes |
+| `game/js/race.js` | **The rules.** Movement, rivals, hits, lives, points, side missions. `ANIMALS` has the numbers of every animal. `autopilot` is a test player | no |
+| `game/js/powers.js` | **The rules** of special moves (`MOVES`) and of the animals' own challenges (`TRIALS`) | no |
+| `game/js/course.js` | The shape of the land, the five places (`SCENES`), and `makeItems`, which puts obstacles on a course | no |
+| `game/js/levels.js` | The ten levels and three difficulties, as numbers | no |
+| `game/js/world.js` | Draws land, plants, water, sky, weather and obstacles | yes |
+| `game/js/animals.js` | Builds and moves the animal models | yes |
+| `game/js/trials.js` | Draws challenges, special moves and the shield bubble | yes |
+| `game/js/rider.js`, `cartoon.js` | The boy or girl, and the cartoon face from a photo | rider only |
+| `game/js/map.js`, `chart.js` | The small lane map, and the large course map (M) | no |
+| `game/js/sound.js` | All sounds, made in the browser. There are no sound files | no |
+| `game/js/story.js` | Story scenes, and Tumo's tips after a lost race | yes |
+| `game/vendor` | Three.js 0.188, unchanged | |
+| `tests`, `tools` | Tests, the small web server, the README pictures | |
+
+## How it fits together
+
+```
+ keys, mouse, touch                       levels.js   course.js
+        |                                      \        /
+        v                                       v      v
+     main.js  -- input, press, 1/60 s -->  race.js <--> powers.js      the rules
+        ^                                       |
+        |<---------- events: heard(type, data) -+
+        |
+        +--> world.js, trials.js, animals.js    draw what the race says
+        +--> sound.js                           plays the event
+        +--> map.js, chart.js                   draw the maps
+```
+
+The important idea is that **the rules know nothing about the screen**. `Race` holds the whole state of a race in plain objects. Drawing reads that state and never changes it. This is why the tests can play hundreds of races in seconds, without a browser.
+
+`main.js` has the loop. `frame()` measures the time and calls `tick(1/60)` as often as needed, then `draw(dt)` once. The rules always run in steps of 1/60 second, so a slow computer plays the same race as a fast one.
+
+`state` in `main.js` says which screen is open: `choose`, `count` (3, 2, 1), `run`, `pause`, `settings`, `story` or `done`.
+
+## Where things are: s, u and y
+
+Rules never use the x, y and z of Three.js. They use the course:
+
+- `s`: metres from the start of this part, along the path
+- `u`: metres from the middle of the path, left is negative and right is positive. The path is about 10 m wide on each side
+- `y`: height in metres
+
+The path bends, and `course.js` hides that:
+
+| Function | Gives |
+| --- | --- |
+| `toWorld(s, u, y, out)` | the place in Three.js, for drawing (`z` is `-s`) |
+| `land(s, u)` | height of the land without the stream and the gap |
+| `ground(s, u)` | height of the ground |
+| `surface(s, u, y)` | what an animal at height `y` stands on: `{ y, on }`, where `on` is a platform or null |
+| `swims(s, u)`, `level(s, u)` | is there deep water, and how high is it |
+
+A race has three parts of about 1,050 m (`ENDS`). Each part has its own course from its own seed. `race.part` is where the player is, and `race.items` holds the obstacles of that part. The land has the same shape in every level. Some places are fixed: water to swim from 146 to 246 (forest and lake), the stream at 459, the root tunnel from 528 to 598, the gap with vines at 690.
+
+## One step of a race
+
+`race.step(dt, input, press)`
+
+- `input`: what is held now: `fwd`, `back`, `left`, `right`, `duck`, and `sprint` (false, 1 fast, 2 very fast)
+- `press`: what went down since the last step: `jump`, `slide`, `kick`, `grab`, `down`, `power`
+
+In order, roughly:
+
+1. `drops`, `dangers`, `springs`: falling branches, snowballs, rolling fire, wind, avalanche, fountains, thin ice
+2. `powers.moves`: does the input ask for a special move? It takes the used keys away and returns the rest
+3. `move`: speed, jump, gravity, ground, swimming, vines, tunnels
+4. `powers.play`: the challenge that is on
+5. `playerTouches`: food, shields and obstacles
+6. for each rival `think` (which keys would it press?), then the same `move`
+7. kicks, side missions, checkpoints, the finish
+
+The player and the rivals are the same kind of object, made by `actor()`. Often used fields: `s`, `u`, `y`, `vs`, `vu`, `vy` (speeds), `grounded`, `on`, `swim`, `slide`, `duck`, `energy`, `safe` (seconds without harm), `stun`, `lives`, `shield`.
+
+Three ways to hurt the player:
+
+- `this.lose(20)`: points. Every 50 lost take a life
+- `this.knock(item)`: the item breaks, costs 20 points, and the player runs on
+- `this.loseLife('Why it happened', always, item)`: a life. The first sentence is the reason, the second says what to do. A shield takes the hit first, unless `always` is true, as for falls and holes
+
+## Events
+
+The rules tell the rest of the game what happened with `this.emit(type, data)`. In `main.js`, `heard(type, data)` shows messages and sparks, and passes the event on to `sound.play`.
+
+| Event | When |
+| --- | --- |
+| `jump`, `land`, `slide`, `step`, `splash`, `grab`, `release` | movement |
+| `kick`, `kicked`, `snort`, `stumble` | kicks. `snort` warns before a rival kicks |
+| `hurt`, `shield`, `respawn`, `debt` | a life lost, a shield used, back on the path, 50 points gone |
+| `knock`, `burn`, `plant`, `soak`, `dunk` | points lost: `{ it, cost }` |
+| `crack`, `thud`, `rolling`, `rumble`, `gust`, `avalanche` | falling, rolling, wind |
+| `gurgle`, `gush`, `cracking`, `icebreak` | fountains and thin ice |
+| `food`, `leaf`, `life` | eaten, shield found, life won with points |
+| `power`, `rivalMove`, `weary` | special move done, by a rival, not possible now |
+| `trial`, `trialEnd`, `acorn`, `chip`, `puff` | challenges |
+| `mission`, `missionEnd`, `checkpoint`, `part`, `finish`, `over` | progress |
+
+An event without a sound or message is fine. Unknown types are ignored.
+
+## Recipes
+
+### Change or add a level
+
+All levels are in the list `TEN` in `levels.js`. Values you leave out are 0 or 1.
+
+| Value | Meaning |
+| --- | --- |
+| `scene` | `forest`, `lake`, `cliffs`, `snow` or `summit` |
+| `pace` | speed of the rivals. It goes up in every level |
+| `gap` | distance between obstacles, smaller is harder |
+| `grip` | how fast you can turn and stop, smaller is slippery |
+| `holes`, `falls`, `balls`, `jets`, `thin` | how many holes, falling branches, snowballs, rows of fountains and sheets of thin ice in each part |
+| `mud`, `traps` | more mud, share of obstacles that are traps |
+| `rain`, `snow`, `storm`, `wind`, `gusts`, `view`, `look` | weather, sight and light |
+| `avalanche` | true for an avalanche from behind |
+| `rivals` | how many start |
+
+Then run `node tests/levels.mjs mid`, which plays every level and prints how often a careful but imperfect player wins. The number of levels is used in some places as ten: the story (`HOME` in `main.js`, and in `story.js` the scenes before levels 3, 5, 7, 9 and 10), `hard: i / 9` in `levels.js`, and the level buttons. Search for them when you add an eleventh level.
+
+### Change how hard it is
+
+`MODES` in `levels.js`. Lives, speed of the rivals (`pace`), number of dangers (`danger`), warning time (`warn`), points for a life (`goal`), and how often rivals use special moves (`moves`). `hard` is added to the difficulty of the challenges. The comments above the table explain each value.
+
+### Add an animal
+
+1. **Numbers.** Add a line to `ANIMALS` in `race.js`. Start from the values in `base` and change only what is special. `kind` names the model.
+   ```js
+   bruno: animal({ name: 'Bruno', kind: 'bear', sprint: 13.2, size: 1.2, food: ['fish', 'berry'], strength: 'Hard to push', why: 'To find a quiet cave' }),
+   ```
+   Add the id to `PLAYABLE`. The start screen makes its button from that list.
+2. **Model.** Add `bear` to `KINDS` in `animals.js`: length, legs, the rings of the body, head, ears, tail and colours. Copy the animal that is closest. Details such as a mane or trunk are in `extras`. Rivals use the same model with less detail (`light: true`).
+3. **Food.** Use one of the foods in `meals` in `world.js`, or add one there.
+4. **Special move and two challenges.** See below. Every playable animal needs one move in `MOVES` and exactly two challenges in `TRIALS` with its `kind`.
+5. **Sound of the special move.** `power` in `sound.js`.
+6. **Check:** `node tests/trials.mjs`, `node tests/jumps.mjs`, `npm test -- new powers rider`.
+
+### Add an obstacle
+
+Thin ice (`thin`) is a good example to read, because it is small and touches every file.
+
+1. **Place it.** In `makeItems` in `course.js`, push `{ type: 'thin', s, u, r }` into `items`. Do it near the end of the function, as the fountains do, so that older things keep their places. Use the helpers: `calm(s, u)` keeps out of fixed places, `landing(s, u, r)` keeps the landing after a jump free, and `far(s, list, d)` keeps a distance.
+2. **How many.** Add a value to the levels, and pass it on in `this.recipe` in `race.js`.
+3. **What it does.** A new method that `step` calls, such as `springs`. If the obstacle only stands there, add it to `touches` and `playerTouches`. Let rivals go around it in `think`, and the test player in `autopilot`.
+4. **Draw it.** In `world.js`, `setRound` builds one group for each item, and `update` moves it. Make shapes and materials once and share them.
+5. **Maps.** A mark in `map.js` and `chart.js`.
+6. **Tell the player.** `NEWS` in `main.js` explains it the first time it comes near. `heard` shows what happened. Always add the short text for phones.
+7. **Sound**, and **a test** in `tests/controls.mjs`.
+8. **Check** `node tests/jumps.mjs`, `node tests/levels.mjs` and `npm test -- gates mouse powers`.
+
+### Add a special move
+
+In `powers.js`:
+
+1. Add the kind to `MOVES`: `name`, `short` (for the phone button), `how` (the combination), `brief`, `what`.
+2. In `moves`, add when the combination asks for it (the object `asked`), and what it does. `up(vy, vs)` is a leap. Remove keys that you used from `rest`, or the animal also kicks or slides.
+3. For something that lasts, use a timer on the player, like `p.charge`, and count it down at the top of `moves`.
+4. Draw it in `update` in `trials.js`.
+
+The move takes `PRICE` energy and rests `REST` seconds. Rivals have simpler moves, in `LIKE` and `rivalMove`.
+
+### Add a challenge
+
+A challenge is one entry in `TRIALS` in `powers.js`. The game finds a random free place for it, draws the violet flags, starts it when the player passes them, and gives a life for winning. Losing costs nothing.
+
+```js
+rails: { kind: 'giraffe', name: 'Field of low logs', len: 55,
+  goal: 'Shown when it starts. Keys like {jump} are filled in',
+  brief: 'Short text for phones',
+  tip: null,                      // or a kind: the hint then names the special move
+  make(t, k, r) { },              // put things on t. k: difficulty from 0 to about 1, r(): random number
+  step(race, t, p, input, press, dt, was) { }, // true: won. A word such as 'logs': lost. false: goes on
+  solve(race, t, p, i, press) { },  // how the test player does it: set i.aim (u to steer for), i.sprint, press.jump
+},
+```
+
+`t.s` is where it starts and `t.len` how long it is, at most 60 m or so (see `SLOTS`). What you can put on `t` in `make`, and `play` then handles for you:
+
+| Field | Meaning |
+| --- | --- |
+| `t.time` | seconds allowed |
+| `t.walls` | walls across the path, with an opening (`gap`, `gw`) or with strength (`hp`) |
+| `t.forms` | things to stand on: `ledge`, `beam`, `crown`, `rim`, `top`, `flow`, each with `a`, `b`, `u`, `w` and `rel: [height at a, height at b]` |
+| `t.pool` | water to swim in |
+| `t.pit` | a gap in the ground |
+| `t.lane` | a narrow passage with a roof |
+| `t.marks` | points to reach. Use `t.got` for the ones done, and `t.need` for how many are needed |
+| `t.mates` | animals that take part, made with `mates([[kind, s, u, options]])` |
+| `t.slow`, `t.hop` | makes the player slower, or changes the jump |
+
+Optional functions: `power` (the special move was used), `kick`, and `after` (goes on after the end).
+
+If you return a new word for losing, add its text to `FAIL` in `main.js`. `build` in `trials.js` already draws the fields above. Add what is new for yours.
+
+Then run `node tests/trials.mjs yourId`. The test player tries it in every level at every difficulty and must win at least 27 of 30, or the test fails.
+
+### Add a side mission
+
+The two missions of each place are in `JOBS` in `course.js`. `job()` takes the points to reach and an `aim`: `collect`, `break` (kick), `carry`, `slide` or `wake` (grab). `runMissions` in `race.js` plays them, and `drawMissions` in `world.js` draws them. A rival does the same mission in `time` seconds, and the player must be faster. Check with `node tests/missions.mjs`.
+
+### Add a key or a mouse action
+
+Add a line to `ACTIONS` in `main.js`: id, name in Settings, first key. It then appears in Settings, can be changed, and is saved.
+
+- If the race should know it, add it to `NOW` (once for each press) or read it from `held` in `tick`.
+- If it acts on the page, like the screenshot, handle it in the `keydown` listener and in `mouseDo`.
+- Players who saved their keys before get a free key for it through `newcomers`. Add the id there.
+- For phones, add a button with `data-k="id"` in `index.html`, inside `.act`.
+
+What the mouse does at first is in `MOUSE` and `ZOOM`, and the quick settings are in `PRESETS`.
+
+### Add a sound
+
+In `play` in `sound.js`, add a line for your event. Everything is made from two helpers:
+
+```js
+tone(fx, { from: 150, till: 55, peak: 0.45, fall: 0.18 })            // a note that slides from one pitch to another
+hiss(fx, { from: 1900, till: 400, q: 0.8, peak: 0.35, fall: 0.2 })   // filtered noise: wind, water, steps, cracks
+```
+
+`fx` is for effects and `back` for the background. `t: now + 0.1` starts later. Multiply `peak` by `far` when it should be softer from far away.
+
+### Add a theme
+
+`THEMES` in `world.js`: name, sky, fog, light and the three colours of the button in Settings. For the panels on the screen, add `:root[data-look=yourId]` to the styles in `index.html`.
+
+### Add a story scene
+
+`scenes()` in `story.js` returns lists of shots. A shot has a place, a sky, the way of the camera (`cam`), what it looks at (`eye`), who speaks and what is said. `HOME` in `main.js` says which level the look of a place comes from.
+
+## Saved data
+
+`localStorage`, key `summit-run`:
+
+```
+rider   kind, name, colours, cartoon face
+keys    action -> key          mouse   mouse action -> action
+preset  mouse, keyboard, custom          own     your Custom keys and mouse
+look, volume, level, hard      best    stars     runs    best times     seen    story scenes
+```
+
+Reading and writing are inside `try`, because some browsers forbid it. The game then works without remembering.
+
+The save file is made by `saveText` and read by `readSave`, which checks everything before anything changes. When you add a setting, make it optional in `readSave`, so that older files still load. The face is not in the file, on purpose.
+
+On claude.ai the page saves files through `claude.use('downloads')`. Anywhere else it is an ordinary download. This is `keepFile`.
+
+## Tests
+
+| Test | What it checks | Run it after changing |
+| --- | --- | --- |
+| `node tests/jumps.mjs` | no jump lands on the next obstacle | `course.js`, jumps, speed |
+| `node tests/trials.mjs [id]` | every challenge can be won | `powers.js`, movement |
+| `node tests/missions.mjs` | every side mission can be won in time | `JOBS`, movement |
+| `node tests/places.mjs` | hidden places can be reached, edges hold | the land |
+| `node tests/levels.mjs [easy, mid or hard] [mistakes] [races]` | how hard each level is. Prints a table, for judging by eye | `levels.js`, `race.js` |
+| `node tests/sim.mjs layouts` or `race` | many random courses, nobody gets stuck | `course.js`, `race.js` |
+| `node tests/controls.mjs <group>` | real keys, mouse and fingers in Chrome | see below |
+
+Groups in Chrome: `move`, `rules`, `finish`, `new`, `race`, `missions`, `settings`, `screen`, `levels`, `combos`, `sound`, `places`, `jobs`, `map`, `feel`, `story`, `sprint`, `touch`, `rider`, `files`, `gates` (fire, tunnels, dives, rolling things), `mouse` (mouse, fountains, thin ice), `powers` (special moves and challenges), `live` (real time and memory).
+
+A test in Chrome stops the clock with `SummitRun.stop()`, presses a real key, and steps by hand:
+
+```js
+await go(); await put(20);                      // start a practice, go to metre 20
+await down('a'); await step(4); a = await P();  // hold A, 4 steps, read the player
+ok('The animal jumps', !a.grounded);
+```
+
+Run at most four groups at the same time. `live` measures speed, so run it alone.
+
+## Speed and memory
+
+- At most 300,000 triangles in one picture. `SummitRun.renderer.info.render.triangles` shows it.
+- Repeated things (grass, trees, clods) are `InstancedMesh`. Far trees are flat cards.
+- Share shapes and materials. Shapes that belong to one item are freed in `setRound`, unless they are in the set `shared`.
+- Only things near the player throw a shadow.
+- Phones start with `setQuality(1)`: smaller shadows, less grass. `slow` in `frame` lowers it further when pictures take too long.
+
+## Things that surprise people
+
+- **`PLATFORMS`, `LOOSE`, `scene` and `MISSIONS` in `course.js` belong to the course now in use.** Making a new `Race` sets them. Do not keep two races and step them in turn.
+- **`race.items` changes** when the player comes to a new part, and for a moment while a rival in another part is stepped. Do not keep your own copy of the list.
+- **`press` is only true for one step.** `slide` and `jump` are remembered for a moment (`wantSlide`, `wantJump`), so that pressing slightly early works.
+- **The player jumps higher than the rivals.** Its gravity is lower. The number 21 against `G` is in `move`.
+- **The order of random numbers matters.** A new `r()` in the middle of `makeItems` moves everything after it, for every seed.
+- **A `ShaderMaterial` with fog** needs `#include <fog_pars_fragment>` and `#include <fog_fragment>`, and an `#include` must start on its own line.
+- **Browsers play no sound before the first click or key.**
+- **A left click waits 90 ms before it jumps,** so that dragging can still turn the view.

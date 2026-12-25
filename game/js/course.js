@@ -13,9 +13,8 @@ export const CHECKPOINTS = [0, 90, 150, 235, 306, 408, 446, 500, 604, 632, 674, 
 const clamp01 = x => Math.max(0, Math.min(1, x));
 const smooth = (a, b, x) => { const t = clamp01((x - a) / (b - a)); return t * t * (3 - 2 * t); };
 
-export const centre = s => 14 * Math.sin(s / 95) + 8 * Math.sin(s / 41 + 1) - 8 * Math.sin(1);
-export const slope = s => (14 / 95) * Math.cos(s / 95) + (8 / 41) * Math.cos(s / 41 + 1);
-export const toWorld = (s, u, y, out) => out.set(centre(s) + u, y, -s);
+// Everything is built on a straight course. Curves and corners are added when it is drawn: see track.js and bend.js.
+export const toWorld = (s, u, y, out) => out.set(u, y, -s);
 
 // The five places. The path itself is the same everywhere; the land beside it, the plants and the light change.
 export const SCENES = {
@@ -132,6 +131,8 @@ export function rng(seed) { let a = seed >>> 0; return () => { a = (a + 0x6D2B79
 // What each food looks like is in world.js; which animal eats what is in race.js.
 // Gates cannot be jumped: run through the hoop, duck under the fire, find the way into the tunnel.
 export const GATES = ['ring', 'flame', 'cave'], CROSS = ['log', 'roots', 'branch', ...GATES], WIDE = 13, HOOP = 2.1, CAVE = { len: 13, w: 2.5, wide: 17, high: 2.6 };
+// What stands along both sides of the path. Touching one costs points and never a life.
+export const SIDES = { forest: ['fire', 'bramble', 'stakes', 'rock'], lake: ['stakes', 'fire', 'rock', 'bramble'], cliffs: ['rock', 'fire', 'stakes', 'iron'], snow: ['ice', 'stakes', 'fire', 'rock'], summit: ['iron', 'fire', 'ice', 'rock'] };
 export const SPOTS = ['thorn', 'stump', 'toadstool', 'rock'];
 const within = (s, list) => list.some(([a, b]) => s > a && s < b);
 // How high a thing on the course floats or stands: on the high path or on the land.
@@ -143,7 +144,7 @@ export const ROOM = 40, SOFT = 34, MIDDLE = 4;
 
 // Every round gets its own course: other obstacles, in other places, chosen from the seed.
 export function makeItems(seed, diet = ['berry', 'egg'], woods = [], lv = {}) {
-  const { gap = 1, holes = 0, falls = 0, mud = 1, traps = 0, balls = 0, rolls = 0, gates = 0, jets = 0, thin = 0, end = LENGTH, room = ROOM, soft = SOFT, clear = [] } = lv, items = [], r = rng(seed), pick = l => l[Math.floor(r() * l.length)], cross = [];
+  const { gap = 1, holes = 0, falls = 0, mud = 1, traps = 0, balls = 0, rolls = 0, gates = 0, jets = 0, thin = 0, sides = 0, end = LENGTH, room = ROOM, soft = SOFT, clear = [] } = lv, items = [], r = rng(seed), pick = l => l[Math.floor(r() * l.length)], cross = [];
   const far = (s, l, d) => l.every(o => Math.abs((o.s ?? o) - s) > d);
   // across the path: jump over logs and roots, slide under branches
   const jumps = 0.25 + r() * 0.5; let run = 0, prev = '';
@@ -211,6 +212,12 @@ export function makeItems(seed, diet = ['berry', 'egg'], woods = [], lv = {}) {
     const s = 95 + r() * (end - 140), u = -4.5 + r() * 9, rad = 4 + r() * 0.8;
     if (calm(s, u) && far(s, cross, rad + 6) && far(s, pans, 40) && far(s, rows, 14) && spots.every(o => Math.hypot(o.s - s, o.u - u) > rad + 1.2) && pits.every(o => Math.hypot(o.s - s, o.u - u) > rad + o.r + 1) && !items.some(o => o.type === 'mud' && Math.hypot(o.s - s, o.u - u) < rad + o.r)) { pans.push(s); items.push({ type: 'thin', s, u, r: rad, state: 'whole', t: 0 }); }
   }
+  // harmful things along both sides, spread evenly, never where the way into the forest or onto a platform begins
+  const shut = (s, u) => within(s, [[320, 336], [434, 480], [660, 720]]) || (u > 0 ? within(s, [[500, 626], [856, 970]]) : within(s, [[336, 386], [716, 804]])) || PLACES.some(p => p.u * u > 0 && Math.abs(p.s - s) < 11) || MISSIONS.some(m => m.u * u > 0 && Math.abs(m.u) > 5 && Math.abs(m.s - s) < 9);
+  for (const e of [-1, 1]) { const n = e < 0 ? Math.floor(sides / 2) : Math.ceil(sides / 2), first = 34, step = (end - first - 30) / Math.max(1, n); let last = 0; for (let i = 0; i < n; i++) for (let k = 0; k < 12; k++) {
+    const s = first + (i + r()) * step, u = e * (9.9 + r() * 0.9); if (s - last < 5 || shut(s, u) || swims(s, u) || inTrench(s) || !far(s, cross, 3.5) || cross.some(o => o.len && s > o.s - 4 && s < o.s + o.len + 4) || pits.some(o => Math.hypot(o.s - s, o.u - u) < o.r + 1.4)) continue;
+    last = s; items.push({ type: 'side', look: pick(SIDES[scene]), s, u, r: 0.85 }); break;
+  } }
   const inside = it => it.u !== undefined && PLATFORMS.some(p => p.kind === 'ledge' && it.s > p.a - 1.5 && it.s < p.b + 1.5 && Math.abs(it.u - p.u) < p.w + 1.2); for (let i = items.length - 1; i >= 0; i--) if (inside(items[i])) items.splice(i, 1);
   if (ford.length) { // the water has its own things: floating logs to dive under, and food on the ground below
     for (let i = items.length - 1; i >= 0; i--) if (within(items[i].s, ford) && Math.abs(items[i].u ?? 0) < 34) items.splice(i, 1);

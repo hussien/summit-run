@@ -1,5 +1,6 @@
 // Summit Run, round 1: keyboard, camera, screens and what you see of the race.
 import * as THREE from 'three';
+import { bend, unbend, icon, TRACKS } from './track.js'; import { aimBend } from './bend.js';
 import * as C from './course.js';
 import { Race, ANIMALS, PLAYABLE, autopilot } from './race.js';
 import { makeAnimal, glow } from './animals.js';
@@ -41,7 +42,7 @@ function drawRivals(dt) {
   for (const [a, m] of runners) {
     const d = Math.hypot(a.s - race.player.s, a.u - race.player.u), shown = !race.practice && a.part === race.part && d < 150 && !(a.down > 0 && a.down < 1.3); m.root.visible = shown;
     if (shown) { stand(a, m, dt); const near = d < 14; if (m.near !== near) { m.near = near; for (const o of m.meshes) o.castShadow = near; } }
-    tv.copy(m.root.position); tv.y += m.high + 0.75; const away = tv.distanceTo(camera.position); tv.project(camera);
+    tv.copy(m.root.position); tv.y += m.high + 0.75; bend(tv); const away = tv.distanceTo(camera.position); tv.project(camera);
     const on = shown && !a.tunnel && !a.done && tv.z < 1 && away < 60 && state !== 'done' && state !== 'settings'; m.tag.hidden = !on;
     if (on) { m.tag.style.transform = `translate(-50%,-100%) translate(${((tv.x + 1) / 2 * innerWidth).toFixed(1)}px,${((1 - tv.y) / 2 * innerHeight).toFixed(1)}px) scale(${Math.max(0.7, Math.min(1.1, 14 / away)).toFixed(2)})`; m.tag.classList.toggle('warn', a.wind > 0); m.tag.textContent = a.wind > 0 ? a.name + ' is about to kick!' : a.name; }
   }
@@ -289,7 +290,7 @@ $('modes').innerHTML = Object.entries(MODES).map(([k, m]) => `<button id="mode-$
 function useLevel(i, h = hard) {
   lv = i; hard = h; race = new Race(chosen, { practice: true, trials: false, emit: heard, level: LEVELS[lv], mode: MODES[hard] }); lineUp(); travel(); world.setTheme(sceneLook(), race.level); const L = LEVELS[lv];
   for (const k in MODES) $('mode-' + k).setAttribute('aria-pressed', k === hard); LEVELS.forEach((l, n) => { const b = $('level-' + (n + 1)), s = best[hard]?.[n]; b.setAttribute('aria-pressed', n === lv); b.setAttribute('aria-label', `Level ${n + 1}, ${l.name}${s === undefined ? '' : `, passed with ${s} stars`}`); b.lastChild.textContent = s === undefined ? '' : '\u2605'.repeat(s) || '\u2713'; });
-  $('lnews').textContent = `${lv + 1}. ${L.name}. ${L.news}. ${MODES[hard].lives} lives, ${L.rivals} ${L.rivals === 1 ? 'rival' : 'rivals'}.${times[hard]?.[lv] ? ` Your best time is ${time(times[hard][lv])}.` : ''}`;
+  $('shape').innerHTML = icon(L.track, 52); $('lnews').textContent = `${lv + 1}. ${L.name}. ${L.news}. Track: ${TRACKS[L.track].name.toLowerCase()}${TRACKS[L.track].loop ? ', three laps' : ''}. ${MODES[hard].lives} lives, ${L.rivals} ${L.rivals === 1 ? 'rival' : 'rivals'}.${times[hard]?.[lv] ? ` Your best time is ${time(times[hard][lv])}.` : ''}`;
 }
 for (const k in MODES) $('mode-' + k).onclick = () => { useLevel(lv, k); store(); }; LEVELS.forEach((l, i) => $('level-' + (i + 1)).onclick = () => { useLevel(i); store(); });
 // ---- the story: a scene before each new place, one before the last race and one at the end
@@ -352,7 +353,7 @@ const time = t => `${Math.floor(t / 60)}:${(t % 60).toFixed(1).padStart(4, '0')}
 const bubbles = []; const bv = V();
 function bubble(pts) { const e = document.createElement('div'); e.className = pts > 10 ? 'bubble rich' : pts < 0 ? 'bubble minus' : 'bubble'; e.textContent = pts < 0 ? '\u2212' + -pts : '+' + pts; $('bubbles').append(e); const n = bubbles.length ? (bubbles.at(-1).n + 1) % 4 : 0; bubbles.push({ e, t: 0, n }); }
 function clearBubbles() { for (const b of bubbles.splice(0)) b.e.remove(); }
-function floatBubbles() { for (const b of bubbles) { const k = b.t / 3; bv.copy(at); bv.y += tall() + 0.35; bv.project(camera); const x = (bv.x + 1) / 2 * innerWidth + [-46, 46, -84, 84][b.n] * (0.5 + k * 0.6) + Math.sin(b.t * 3 + b.n) * 7, y = (1 - bv.y) / 2 * innerHeight - k * innerHeight * 0.26; b.e.style.transform = `translate(-50%,-50%) translate(${x.toFixed(1)}px,${y.toFixed(1)}px) scale(${Math.min(1, 0.4 + b.t * 4).toFixed(2)})`; b.e.style.opacity = Math.min(1, (3 - b.t) * 1.6); } }
+function floatBubbles() { for (const b of bubbles) { const k = b.t / 3; bv.copy(at); bv.y += tall() + 0.35; bend(bv); bv.project(camera); const x = (bv.x + 1) / 2 * innerWidth + [-46, 46, -84, 84][b.n] * (0.5 + k * 0.6) + Math.sin(b.t * 3 + b.n) * 7, y = (1 - bv.y) / 2 * innerHeight - k * innerHeight * 0.26; b.e.style.transform = `translate(-50%,-50%) translate(${x.toFixed(1)}px,${y.toFixed(1)}px) scale(${Math.min(1, 0.4 + b.t * 4).toFixed(2)})`; b.e.style.opacity = Math.min(1, (3 - b.t) * 1.6); } }
 // A bright arc shows where the tail swings.
 const swoosh = new THREE.Mesh(new THREE.RingGeometry(0.8, 2.3, 28, 1, 0, Math.PI * 0.75).rotateX(-Math.PI / 2), new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, uniforms: { k: { value: 0 }, dir: { value: 1 } }, vertexShader: 'varying vec3 q; void main(){ q=position; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }', fragmentShader: 'uniform float k; varying vec3 q; void main(){ float r=length(q.xz),a=atan(-q.z,q.x)/2.356; float band=smoothstep(.8,1.9,r)*(1.-smoothstep(2.1,2.3,r)); float tail=smoothstep(k-.75,k,a)*(1.-step(k,a)); gl_FragColor=vec4(1.,.93,.70,band*tail*.75*(1.-smoothstep(.8,1.3,k))); }' }));
 swoosh.visible = false; swoosh.renderOrder = 3; scene.add(swoosh); let swT = 0, swDir = 1;
@@ -366,6 +367,7 @@ const OUCH = [[/trap/i, 'Trap'], [/kicked you/i, 'Kicked'], [/fire/i, 'Fire'], [
 function heard(type, d) {
   if (!world || (d?.isPlayer === false && d.part !== race.part && type !== 'finish')) return;
   const p = race.player, w = (a = p) => C.toWorld(a.s, a.u, a.y, V()), white = race.level.snow; sound.play(type, d, race, race.level);
+  if (type === 'side') { const [what, dust] = SIDE_WORDS[d.it.look]; world.bits.burst(C.toWorld(d.it.s, d.it.u, C.ground(d.it.s, d.it.u) + 0.6, V()), dust, 18, 4.5); shake = 0.25; world.hit(d.it); if (d.cost) bubble(-d.cost); if (!tips['side-' + d.it.look]) { tips['side-' + d.it.look] = 1; say(`${what} at the side of the path: ${d.cost} points lost`, 2.2, `${what}: \u2212${d.cost} points`); } }
   if (type === 'plant') { world.bits.burst(C.toWorld(d.it.s, d.it.u, C.ground(d.it.s, d.it.u) + 0.4, V()), d.it.type === 'thorn' ? '#5f8f3c' : '#e8d9c0', 16, 3.5); if (d.cost) bubble(-d.cost); }
   if (type === 'knock') { world.bits.burst(C.toWorld(d.it.s, d.it.u, C.ground(d.it.s, d.it.u) + 0.6, V()), d.it.type === 'ball' || (d.it.type === 'roll' && !d.it.hot) ? '#ffffff' : d.it.type === 'roll' ? '#ff8a2a' : '#8a6a45', 30, 5); shake = 0.35; if (d.cost) bubble(-d.cost); say(`That cost ${d.cost} points. ${d.it.type === 'fall' ? 'Go around the red circle' : 'Move out of its way'}`, 2.4, `\u2212${d.cost} points`); }
   if (type === 'gush') { world.bits.burst(C.toWorld(d.s, d.u, C.ground(d.s, d.u) + 0.5, V()), '#e4f6ff', 14, 6); if (Math.abs(d.s - p.s) < 9) shake = Math.max(shake, 0.12); }
@@ -385,7 +387,7 @@ function heard(type, d) {
   if (type === 'puff') shake = Math.max(shake, 0.15);
   if (type === 'wall' && TRIALS[d.id]) { shake = 0.3; world.bits.burst(w(), ['maze', 'treetops'].includes(d.id) ? '#5f8f3c' : '#9a9080', 14, 3.5); } else if (type === 'wall') { shake = 0.3; world.bits.burst(w(), d.type === 'raft' ? '#cfe6e6' : '#9a9080', 14, 3.5); if (d.type === 'raft') say('Floating logs block the way. Hold {duck} to dive under them', 3.2, 'Hold Down to dive'); else say('Solid rock. Find the opening and run through it', 3, 'Go to the opening'); }
   if (type === 'life') { say(`${race.goal} points of food win you a life. It adds 50 points`, 3.6, 'New life!'); world.bits.burst(w(), '#ff8a70', 40, 6); pulse(); }
-  if (type === 'part') { lay(); dark = 1; snap = true; yaw = tilt = 0; hints = HINTS(); swoosh.visible = false; say(d === race.ends.length - 1 ? 'The last part. The finish is at the lake' : `Part ${d + 1} of ${race.ends.length}`, 3, d === race.ends.length - 1 ? 'Last part!' : `Part ${d + 1} of ${race.ends.length}`); }
+  if (type === 'part') { lay(); dark = 1; snap = true; yaw = tilt = 0; hints = HINTS(); swoosh.visible = false; const word = TRACKS[race.level.track]?.loop ? 'lap' : 'part', end = d === race.ends.length - 1, short = end ? `Last ${word}!` : `${word === 'lap' ? 'Lap' : 'Part'} ${d + 1} of ${race.ends.length}`; say(end ? `The last ${word}. The finish is at the lake` : short, 3, short); }
   if (type === 'gust') { $('gust').textContent = d.dir < 0 ? '\u2190 Wind' : 'Wind \u2192'; $('gust').hidden = false; }
   if (type === 'avalanche') { say('Avalanche behind you! Press {sprint} to sprint', 4, 'Avalanche! Sprint!'); shake = 0.8; }
   if (type === 'rumble' && !tips.ball) { tips.ball = 1; say('A snowball is rolling down from the right. Jump it with {jump}', 3.5, 'Snowball! Jump!'); }
@@ -442,7 +444,8 @@ const HINTS = () => {
     [398, 'kick', '{kick} kicks ahead. With {left} or {right} it swings the tail, with {back} it kicks back', 'Kick also hits rivals'], [418, 'fwd', 'Jump the stream, stay on a log, or take the ramp on the right', 'Jump the stream'], [500, 'right', 'There is a root tunnel on the right. Can you find it?', 'Tunnel on the right'], [664, 'grab', 'Gap ahead: press {grab} near a vine to grab it. A sprinting jump can clear it too' + (C.scene === 'summit' ? ', and there is a rope bridge on the right' : ''), 'Grab a vine!'], [848, 'right', 'Climb the log on the right for the high path', 'High path on the right']].filter(h => (h[4] || 0) === race.part);
 };
 // The first time something new comes up ahead, in any part of the race.
-const NEWS = { ring: ['fwd', 'Fire ahead, too high to jump. Run through the hoop', 'Run through the hoop'], flame: ['slide', 'Fire ahead, too high to jump. Press {slide} to slide under it', 'Slide under the fire'], cave: ['fwd', 'Rock ahead. Run through the tunnel', 'Run through the tunnel'], geyser: ['fwd', 'Water bursts out of the ground. Run past when it is still, or go around', 'Fountain! Go around'], thin: ['sprint', 'Thin ice ahead. Cross it fast, jump over it, or go around', 'Thin ice! Be fast'], raft: ['duck', 'Swim across. Hold {duck} to dive under the floating logs', 'Hold Down to dive'] };
+const SIDE_WORDS = { fire: ['Fire', '#ff8a2a'], rock: ['Sharp rocks', '#a89a88'], stakes: ['Sharp stakes', '#b98a5a'], bramble: ['Thorns', '#7a3a34'], ice: ['Sharp ice', '#dff4ff'], iron: ['Iron spikes', '#c9ced8'] };
+const NEWS = { side: ['fwd', 'Fire and sharp things stand along the sides. Each hit costs 5 points', 'Sides hurt: \u22125 each'], ring: ['fwd', 'Fire ahead, too high to jump. Run through the hoop', 'Run through the hoop'], flame: ['slide', 'Fire ahead, too high to jump. Press {slide} to slide under it', 'Slide under the fire'], cave: ['fwd', 'Rock ahead. Run through the tunnel', 'Run through the tunnel'], geyser: ['fwd', 'Water bursts out of the ground. Run past when it is still, or go around', 'Fountain! Go around'], thin: ['sprint', 'Thin ice ahead. Cross it fast, jump over it, or go around', 'Thin ice! Be fast'], raft: ['duck', 'Swim across. Hold {duck} to dive under the floating logs', 'Hold Down to dive'] };
 
 // ---- camera
 let hints = [], dark = 0; let snap = true; const off = V();
@@ -450,12 +453,12 @@ function follow(dt) {
   const p = race.player, k = zoom, inside = p.tunnel || race.caves.some(c => p.s > c.s + 0.5 && p.s < c.s + c.len + 7 && Math.abs(p.u - c.gate) < 4), big = ANIMALS[p.id].size, dist = inside ? 4.2 * big : 5.2 * big + k * k * 46 + k * 7, high = inside ? 1.5 : (pet.rider ? 0.35 : 0) + 2.5 * big + k * 8 + k * k * 52, r = snap ? 1 : Math.min(1, dt * 7);
   camS.s = p.s; camS.u += ((inside ? p.u : Math.abs(p.u) > 9.5 ? p.u - Math.sign(p.u) * 9.5 * (0.25 + k * 0.5) : p.u * (0.75 - k * 0.5)) - camS.u) * r; camS.y += (p.y - camS.y) * (snap ? 1 : Math.min(1, dt * (p.swing ? 3 : 6)));
   const bs = p.s - dist, base = Math.max(camS.y, C.ground(bs, camS.u) - (C.inTrench(bs) ? 0 : 1.2));
-  camAt.set(C.centre(bs) * (1 - k * 0.6) + C.centre(p.s) * k * 0.6 + camS.u, base + high, -bs);
-  const ahead = 5 + k * 9; camLook.set(C.centre(p.s + ahead) * 0.6 + C.centre(p.s) * 0.4 + camS.u, camS.y + 1.1 - k * 1.5, -(p.s + ahead * (1 - k * 0.6)));
+  aimBend(p.s, p.u, race.level.track); const wide = 1 - k * 0.6; camAt.set(camS.u, base + high, -bs); bend(camAt); camAt.x = camAt.x * wide + camS.u * (1 - wide);
+  const ahead = 5 + k * 9; camLook.set(camS.u, camS.y + 1.1 - k * 1.5, -(p.s + ahead * (1 - k * 0.6))); bend(camLook); camLook.x = camLook.x * 0.85 + camS.u * 0.15;
   if (!drag && Math.hypot(p.vs, p.vu) > 2) { const f = Math.exp(-dt * 1.6); yaw *= f; tilt *= f; }
   if (Math.abs(yaw) > 0.002 || Math.abs(tilt) > 0.002) { off.copy(camAt).sub(at); const c = Math.cos(yaw), n = Math.sin(yaw); camAt.set(at.x + off.x * c + off.z * n, at.y + off.y + tilt * dist, at.z - off.x * n + off.z * c); camLook.lerp(off.copy(at).add({ x: 0, y: 1.1, z: 0 }), Math.min(1, Math.abs(yaw) * 1.5 + Math.abs(tilt))); }
-  if (!inside) { const cs = -camAt.z, gy = C.land(cs, camAt.x - C.centre(cs)) + 1; if (camAt.y < gy) camAt.y = gy; }
-  if ((p.deep || 0) > 0.6) { camAt.y = Math.min(camAt.y, C.level(p.s, p.u) - 0.45, camS.y + 1.6); camAt.y = Math.max(camAt.y, C.ground(-camAt.z, camAt.x - C.centre(-camAt.z)) + 0.5); camLook.y = camS.y + 0.5; }
+  if (!inside) { const c = unbend(off.copy(camAt)), gy = C.land(-c.z, c.x) + 1; if (camAt.y < gy) camAt.y = gy; }
+  if ((p.deep || 0) > 0.6) { camAt.y = Math.min(camAt.y, C.level(p.s, p.u) - 0.45, camS.y + 1.6); camAt.y = Math.max(camAt.y, C.ground(-off.z, off.x) + 0.5); camLook.y = camS.y + 0.5; }
   if (shake > 0) { shake -= dt; camAt.x += Math.sin(clock * 61) * shake * 0.22; camAt.y += Math.sin(clock * 53) * shake * 0.18; }
   if (heat > 0.5 && !still && dt) { const j = (heat - 0.5) * 0.09 * Math.min(1, p.vs / 9); camAt.x += Math.sin(clock * 23) * j; camAt.y += Math.sin(clock * 31) * j; } // the ground shakes a little
   camera.position.copy(camAt); camera.lookAt(camLook); if (heat > 0.5 && !still) camera.rotateZ(Math.sin(clock * 1.7) * 0.012 * heat); snap = false;
@@ -463,7 +466,7 @@ function follow(dt) {
 }
 function stand(p, m, dt) { // put an animal on the ground, facing the way it runs
   const o = m.root; C.toWorld(p.s, p.u, p.y, o.position); o.position.y += 0.05; m.yaw ??= Math.PI;
-  const back = p.stun > 0 || p.kick > 0, wx = p.vu + C.slope(p.s) * p.vs, face = Math.hypot(p.vs, p.vu) > 0.6 && !back ? Math.atan2(wx, -p.vs) : m.yaw; m.yaw += Math.atan2(Math.sin(face - m.yaw), Math.cos(face - m.yaw)) * Math.min(1, dt * 11); o.rotation.order = 'YXZ'; o.rotation.y = m.yaw;
+  const back = p.stun > 0 || p.kick > 0, wx = p.vu, face = Math.hypot(p.vs, p.vu) > 0.6 && !back ? Math.atan2(wx, -p.vs) : m.yaw; m.yaw += Math.atan2(Math.sin(face - m.yaw), Math.cos(face - m.yaw)) * Math.min(1, dt * 11); o.rotation.order = 'YXZ'; o.rotation.y = m.yaw;
   const c = Math.cos(m.yaw) * 0.6, n = Math.sin(m.yaw) * 0.6, lean = p.grounded && !p.swing ? Math.atan((C.surface(p.s - c, p.u + n, p.y + 0.4).y - C.surface(p.s + c, p.u - n, p.y + 0.4).y) / 1.2) : 0; o.rotation.x += (-Math.max(-0.5, Math.min(0.5, lean)) - o.rotation.x) * Math.min(1, dt * 10);
   if (p.swing) o.position.y -= 0.9;
   m.animate(p, dt);
@@ -480,7 +483,7 @@ function tick(dt) {
   if (state === 'story') story.step(dt);
   if (state === 'run') {
     const i = {}; for (const k of held) i[k] = true; i.sprint = sprintOn; race.step(dt, i, press); press = {};
-    const s = race.player.s, soon = race.trials.find(t => t.part === race.part && t.state === 'open' && t.s > s && t.s - s < 34), fresh = race.items.find(o => NEWS[o.type] && !tips[o.type] && o.s > s && o.s - s < (o.type === 'raft' ? 26 : 38)), told = [...hints]; if (fresh) told.unshift([0, ...NEWS[fresh.type], race.part, fresh.type]); if (soon) { const m = MOVES[race.player.kind]; told.unshift([0, 'power', `Violet flags ahead: ${soon.name.toLowerCase()}. ` + (TRIALS[soon.id].tip ? `Use your ${m.name.toLowerCase()}: ${m.how}, or {power}` : 'Run between them to win a life'), TRIALS[soon.id].tip ? m.brief : 'Go between the violet flags', race.part, 'trial-' + soon.id]); }
+    const s = race.player.s, soon = race.trials.find(t => t.part === race.part && t.state === 'open' && t.s > s && t.s - s < 34), fresh = race.items.find(o => NEWS[o.type] && !tips[o.type] && (o.type !== 'side' || o.u * race.player.u > 45) && o.s > s && o.s - s < (o.type === 'raft' ? 26 : 38)), told = [...hints]; if (fresh) told.unshift([0, ...NEWS[fresh.type], race.part, fresh.type]); if (soon) { const m = MOVES[race.player.kind]; told.unshift([0, 'power', `Violet flags ahead: ${soon.name.toLowerCase()}. ` + (TRIALS[soon.id].tip ? `Use your ${m.name.toLowerCase()}: ${m.how}, or {power}` : 'Run between them to win a life'), TRIALS[soon.id].tip ? m.brief : 'Go between the violet flags', race.part, 'trial-' + soon.id]); }
     for (const [hs, key, text, brief, , id = text] of told) if ((id !== text || (s >= hs && s < hs + 40)) && !tips[id]) { tips[id] = 1; say(text, 4.5, brief); document.querySelectorAll('.hint').forEach(e => e.classList.remove('hint')); stick.classList.toggle('hint', !NOW[key] && key !== 'sprint'); document.querySelectorAll(`[data-k="${key}"]`).forEach(e => e.classList.add('hint')); break; }
   }
   if (state !== 'pause' && state !== 'settings') for (let i = bubbles.length - 1; i >= 0; i--) if ((bubbles[i].t += dt) >= 3) { bubbles[i].e.remove(); bubbles.splice(i, 1); }
@@ -496,7 +499,7 @@ function hud() { const p = race.player; showSprint(); const wet = (p.deep || 0) 
   if (race.practice) return; $('place').textContent = NTH[p.done ? race.finished.indexOf(p.id) + 1 : race.place()]; if ($('lives').dataset.n != p.lives + hard) { $('lives').dataset.n = p.lives + hard; $('lives').innerHTML = p.lives > 5 ? `<i>&#9829;</i> &times; ${p.lives}` : '<i>&#9829;</i>'.repeat(Math.max(0, p.lives)) + '<i class="gone">&#9829;</i>'.repeat(Math.max(0, race.mode.lives - p.lives)); $('lives').setAttribute('aria-label', p.lives + ' lives'); }
   const x = v => Math.min(100, Math.max(0, v / race.total * 100)) + '%'; for (const [a, m] of runners) { m.dot.style.left = x(race.far(a)); m.dot.style.opacity = a.tunnel ? 0.35 : 1; } $('dots').lastChild.style.left = x(race.far(p)); }
 function choosing(dt) { // the animal stands in the light and the camera walks around it
-  const p = race.player, close = pet.rider && !$('rider').hidden; if (pet.rider) { pet.rider.wave = !close || !photo; pet.rider.turn = Math.PI * 0.18 + Math.sin(clock * 0.25) * 0.55 - 0.25; } p.s = 14; p.u = 0; p.vs = 0; p.y = C.ground(14, 0); placePet(dt); const a = Math.PI * 0.18 + Math.sin(clock * 0.25) * 0.55, narrow = innerWidth < 760 && innerHeight > innerWidth, high = tall(), d = (narrow ? 4.4 : 3.5) * Math.max(1, high / 1.15 * 0.95, ANIMALS[chosen].size * 1.12); pet.root.rotation.y = 0.25; pet.yaw = Math.PI;
+  const p = race.player, close = pet.rider && !$('rider').hidden; if (pet.rider) { pet.rider.wave = !close || !photo; pet.rider.turn = Math.PI * 0.18 + Math.sin(clock * 0.25) * 0.55 - 0.25; } p.s = 14; p.u = 0; p.vs = 0; aimBend(14, 0, race.level.track); p.y = C.ground(14, 0); placePet(dt); const a = Math.PI * 0.18 + Math.sin(clock * 0.25) * 0.55, narrow = innerWidth < 760 && innerHeight > innerWidth, high = tall(), d = (narrow ? 4.4 : 3.5) * Math.max(1, high / 1.15 * 0.95, ANIMALS[chosen].size * 1.12); pet.root.rotation.y = 0.25; pet.yaw = Math.PI;
   camera.position.set(at.x + Math.sin(a) * d, at.y + 0.65 + high * 0.55, at.z + Math.cos(a) * d); camera.fov = 46; camera.updateProjectionMatrix(); camera.lookAt(at.x - (narrow ? 0 : 0.27 * d * Math.cos(a)), at.y + (narrow ? high * 0.75 - d / 4.4 : high * 0.55), at.z + (narrow ? 0 : 0.27 * d * Math.sin(a))); snap = true;
   if (close) { const e = narrow ? 2.6 : 2, y = at.y + pet.rider.high - 0.28, b = 0.55 + Math.sin(clock * 0.4) * 0.3, z = pet.seat.z; pet.rider.turn = b - 0.25; camera.position.set(at.x + z * 0.25 + Math.sin(b) * e, y + 0.18, at.z + z + Math.cos(b) * e); camera.lookAt(at.x + z * 0.25 - (narrow ? 0 : 0.3 * e * Math.cos(b)), y - (narrow ? e * 0.26 : 0), at.z + z + (narrow ? 0 : 0.3 * e * Math.sin(b))); } // near enough to see the face you are making
 }
@@ -510,7 +513,7 @@ function draw(dt) {
   if (state !== 'story') { if (state !== 'pause' && state !== 'settings') dark = Math.max(0, dark - dt * 1.5); $('fade').style.opacity = Math.min(1, dark * 1.4).toFixed(2); }
   warm(state === 'pause' || state === 'settings' ? 0 : dt);
   const at0 = state === 'settings' ? before : state;
-  stage.hide(state === 'story'); if (state === 'story') { story.draw(dt, still); camera.updateMatrixWorld(); world.update(dt, camera.position, story.look, race, true, 0); sound.update(dt, race, race.level, race.level.look === 'night', false); renderer.info.reset(); renderer.render(scene, camera); $('fade').style.opacity = story.dark.toFixed(3); $('tbar').style.width = story.progress * 100 + '%'; return; }
+  stage.hide(state === 'story'); if (state === 'story') { story.draw(dt, still); aimBend(-story.look.z, story.look.x, 'straight'); camera.updateMatrixWorld(); world.update(dt, camera.position, story.look, race, true, 0); sound.update(dt, race, race.level, race.level.look === 'night', false); renderer.info.reset(); renderer.render(scene, camera); $('fade').style.opacity = story.dark.toFixed(3); $('tbar').style.width = story.progress * 100 + '%'; return; }
   if (at0 === 'choose') choosing(dt); else { if (pet.rider) pet.rider.wave = false; placePet(at0 === 'pause' || at0 === 'done' ? 0 : dt); follow(at0 === 'pause' ? 0 : dt); }
   camera.updateMatrixWorld(); drawRivals(at0 === 'pause' || at0 === 'done' ? 0 : dt);
   world.update(at0 === 'pause' ? 0 : dt, camera.position, at, race, Math.abs(yaw) > 0.7, heat); sound.update(dt, race, race.level, sceneLook() === 'night', state === 'run'); renderer.info.reset(); sweep(at0 === 'pause' ? 0 : dt); stage.update(at0 === 'pause' || at0 === 'settings' ? 0 : dt, race, pet, at); renderer.render(scene, camera); hud(); floatBubbles(); drawBadge();

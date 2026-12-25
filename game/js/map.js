@@ -22,6 +22,7 @@ export function drawMap(cv, race, tones, clock) {
     if (i.type === 'ring' || i.type === 'cave') { const t = Math.max(6, (i.len || 0) * sy), top = Y(i.s + (i.len || 0)) - (i.len ? 0 : 3), wide = i.len ? C.CAVE.w : C.HOOP; g.fillStyle = i.len ? '#5b554c' : ROUND; g.fillRect(0, top, w, t); g.fillStyle = GO; g.fillRect(X(i.gate - wide), top - 2, wide * 2 * sx, t + 4); }
     else if (i.type === 'geyser') { disc(x, y, 7.5, ROUND); disc(x, y, i.state === 'burst' ? 6 : i.state === 'warn' ? 4.5 : 3, i.state === 'still' ? '#3d8fb0' : '#d8f3ff'); }
     else if (i.type === 'thin') { g.fillStyle = i.state === 'broken' ? '#1d5f80' : '#cdeefb'; g.strokeStyle = ROUND; g.lineWidth = 2.5; g.beginPath(); g.ellipse(x, y, i.r * sx, i.r * sy, 0, 0, 7); g.fill(); g.stroke(); }
+    else if (i.type === 'side') { g.fillStyle = ROUND; g.beginPath(); g.moveTo(x, y - 5); g.lineTo(x + 4.5, y + 4); g.lineTo(x - 4.5, y + 4); g.closePath(); g.fill(); }
     else if (i.type === 'raft') { g.fillStyle = SLIDE; g.fillRect(0, y - 3, w, 6); }
     else if (i.type === 'roll') { if (i.state === 'roll') { disc(x, y, 9, ROUND); disc(x, y, 6, i.hot ? '#ffb13d' : '#fff'); } }
     else if (C.CROSS.includes(i.type)) { g.fillStyle = 'rgba(20,14,8,.55)'; g.fillRect(X(i.u0) - 1, y - 4.5, (i.u1 - i.u0) * sx + 2, 9); g.fillStyle = i.type === 'branch' || i.type === 'flame' ? SLIDE : JUMP; g.fillRect(X(i.u0), y - 3, (i.u1 - i.u0) * sx, 6); }

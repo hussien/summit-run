@@ -45,6 +45,8 @@ SummitRun.plain = true                         // no violet challenges in the ne
 | `game/js/race.js` | **The rules.** Movement, rivals, hits, lives, points, side missions. `ANIMALS` has the numbers of every animal. `autopilot` is a test player | no |
 | `game/js/powers.js` | **The rules** of special moves (`MOVES`) and of the animals' own challenges (`TRIALS`) | no |
 | `game/js/course.js` | The shape of the land, the five places (`SCENES`), and `makeItems`, which puts obstacles on a course | no |
+| `game/js/track.js` | The shape of the track in each level (`TRACKS`), and the sums that lay the course along it | no |
+| `game/js/bend.js` | Bends everything that is drawn along that shape, on the graphics card | yes |
 | `game/js/levels.js` | The ten levels and three difficulties, as numbers | no |
 | `game/js/world.js` | Draws land, plants, water, sky, weather and obstacles | yes |
 | `game/js/animals.js` | Builds and moves the animal models | yes |
@@ -85,7 +87,7 @@ Rules never use the x, y and z of Three.js. They use the course:
 - `u`: metres from the middle of the path, left is negative and right is positive. The path is about 10 m wide on each side
 - `y`: height in metres
 
-The path bends, and `course.js` hides that:
+For the rules the course is always straight. The shape of the track only exists in the picture, see [The shape of the track](#the-shape-of-the-track). `course.js` gives:
 
 | Function | Gives |
 | --- | --- |
@@ -96,6 +98,18 @@ The path bends, and `course.js` hides that:
 | `swims(s, u)`, `level(s, u)` | is there deep water, and how high is it |
 
 A race has three parts of about 1,050 m (`ENDS`). Each part has its own course from its own seed. `race.part` is where the player is, and `race.items` holds the obstacles of that part. The land has the same shape in every level. Some places are fixed: water to swim from 146 to 246 (forest and lake), the stream at 459, the root tunnel from 528 to 598, the gap with vines at 690.
+
+## The shape of the track
+
+The world is built on a straight course: `x` is `u` and `z` is `-s`. `bend.js` changes the shader of every material, so that each corner of each model is moved to its real place just before it is drawn. The bend turns around the player (the anchor), and there nothing moves. So the rules, the obstacles and the models need not know about it.
+
+- A shape in `TRACKS` is a list of `[metres, turn in degrees]`, together 1,030 m. A positive turn goes right. `loop: true` means that it ends where it starts, and its parts are called laps
+- To add a shape, add it to `TRACKS` and give its name to a level as `track`. Leave at least 27 m radius in the corners, and more than 330 m before a track comes back to itself. `npm test -- tracks` checks it
+- `aimBend(s, u, id)` sets the anchor, once for every picture
+- `bend(v)` and `unbend(v)` move a place between the straight course and the picture. Use `bend` before `project(camera)`, and for the camera
+- `onMap(s, u)` gives the place on the course map
+- Near a sharp corner the land on the inside is pressed together, so that it never runs into itself
+- A new material is bent without any work. Give it `userData.flat = true` if it must not be, such as the sky. A shader of your own must use `modelViewMatrix*vec4(position,1.)` or `viewMatrix*m`, because those are what `bend.js` replaces
 
 ## One step of a race
 
@@ -118,7 +132,7 @@ The player and the rivals are the same kind of object, made by `actor()`. Often 
 
 Three ways to hurt the player:
 
-- `this.lose(20)`: points. Every 50 lost take a life
+- `this.lose(20)`: points, 5 for the things along the sides. Every 50 lost take a life
 - `this.knock(item)`: the item breaks, costs 20 points, and the player runs on
 - `this.loseLife('Why it happened', always, item)`: a life. The first sentence is the reason, the second says what to do. A shield takes the hit first, unless `always` is true, as for falls and holes
 
@@ -150,6 +164,8 @@ All levels are in the list `TEN` in `levels.js`. Values you leave out are 0 or 1
 | Value | Meaning |
 | --- | --- |
 | `scene` | `forest`, `lake`, `cliffs`, `snow` or `summit` |
+| `track` | shape of the track, a name from `TRACKS` in `track.js` |
+| `sides` | how many harmful things stand along the sides in each part. It goes up in every level. Which kinds: `SIDES` in `course.js` |
 | `pace` | speed of the rivals. It goes up in every level |
 | `gap` | distance between obstacles, smaller is harder |
 | `grip` | how fast you can turn and stop, smaller is slippery |
@@ -189,7 +205,7 @@ Thin ice (`thin`) is a good example to read, because it is small and touches eve
 5. **Maps.** A mark in `map.js` and `chart.js`.
 6. **Tell the player.** `NEWS` in `main.js` explains it the first time it comes near. `heard` shows what happened. Always add the short text for phones.
 7. **Sound**, and **a test** in `tests/controls.mjs`.
-8. **Check** `node tests/jumps.mjs`, `node tests/levels.mjs` and `npm test -- gates mouse powers`.
+8. **Check** `node tests/jumps.mjs`, `node tests/levels.mjs` and `npm test -- gates mouse powers tracks`.
 
 ### Add a special move
 
@@ -300,7 +316,7 @@ On claude.ai the page saves files through `claude.use('downloads')`. Anywhere el
 | `node tests/sim.mjs layouts` or `race` | many random courses, nobody gets stuck | `course.js`, `race.js` |
 | `node tests/controls.mjs <group>` | real keys, mouse and fingers in Chrome | see below |
 
-Groups in Chrome: `move`, `rules`, `finish`, `new`, `race`, `missions`, `settings`, `screen`, `levels`, `combos`, `sound`, `places`, `jobs`, `map`, `feel`, `story`, `sprint`, `touch`, `rider`, `files`, `gates` (fire, tunnels, dives, rolling things), `mouse` (mouse, fountains, thin ice), `powers` (special moves and challenges), `live` (real time and memory).
+Groups in Chrome: `move`, `rules`, `finish`, `new`, `race`, `missions`, `settings`, `screen`, `levels`, `combos`, `sound`, `places`, `jobs`, `map`, `feel`, `story`, `sprint`, `touch`, `rider`, `files`, `gates` (fire, tunnels, dives, rolling things), `mouse` (mouse, fountains, thin ice), `powers`, `tracks` (special moves and challenges), `live` (real time and memory).
 
 A test in Chrome stops the clock with `SummitRun.stop()`, presses a real key, and steps by hand:
 

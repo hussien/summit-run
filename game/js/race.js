@@ -1,4 +1,5 @@
 // The rules of the race. No drawing here, so it can also be tested without a screen.
+import { setTrack } from './track.js';
 import * as C from './course.js';
 import { LEVELS, MODES } from './levels.js';
 import * as P from './powers.js';
@@ -23,6 +24,7 @@ export const ANIMALS = {
 export const PLAYABLE = ['rusk', 'nilo', 'pira', 'tiko', 'roan', 'kesh', 'oren', 'moke', 'tembo', 'twiga'];
 const RUNNERS = ['rusk', 'pira', 'tiko', 'nilo']; // three of these race against you
 export const rosterFor = (who, n) => ['brakk', ...RUNNERS.filter(a => a !== who).slice(0, 3), 'dash'].slice(0, n);
+const SIDE = 5; // points for touching something at the side of the path
 const HOP = new Set(['log', 'roots']), SPOT = new Set([...C.SPOTS, 'trap']), SOFT = new Set(['thorn', 'toadstool']); // small plants cost points, never a life
 const G = 24, TAU = Math.PI * 2;
 const near = (v, t, d) => v < t ? Math.min(t, v + d) : Math.max(t, v - d);
@@ -33,11 +35,11 @@ const NONE = () => ({ fwd: false, back: false, left: false, right: false, sprint
 
 export class Race {
   constructor(who, { seed = Math.floor(Math.random() * 1e9), lives, level = LEVELS[0], mode = MODES.mid, roster, practice = false, missions = true, trials = true, emit = () => {} } = {}) {
-    C.setScene(level.scene); this.level = level; this.mode = mode; lives ??= mode.lives;
+    C.setScene(level.scene); setTrack(level.track); this.level = level; this.mode = mode; lives ??= mode.lives;
     this.practice = practice; // practice: no rivals, no side missions, and lives are not counted
     this.rand = C.rng(seed); this.emit = emit; this.who = who;
     this.seed = seed; this.ends = practice ? [C.LENGTH] : C.ENDS; this.total = this.ends.reduce((a, b) => a + b, 0); this.part = 0; this.courses = []; this.points = 0; this.owed = 0; this.earned = 0; this.goal = practice ? 0 : mode.goal;
-    this.recipe = { gap: Math.max(level.gap * mode.gap, mode.close || 0), holes: Math.round(level.holes * mode.danger * 0.75), falls: Math.round(level.falls * mode.danger * 0.75), mud: level.mud, traps: (level.traps || 0) * mode.danger * 0.75, balls: Math.round((level.balls || 0) * mode.danger), rolls: Math.round((2 + LEVELS.indexOf(level) * 0.5) * mode.danger), gates: mode.gates, jets: Math.round((level.jets || 0) * (0.5 + mode.danger / 2)), thin: Math.round((level.thin || 0) * (0.5 + mode.danger / 2)), ...(ANIMALS[who].room ? { room: ANIMALS[who].room, soft: ANIMALS[who].room - 5 } : {}) }; this.found = []; this.player0 = ANIMALS[who]; this.most = MOST; this.trial = null; this.trials = trials ? P.plan(this, C.rng(seed + 4242)) : []; this.eaten = 0; this.enter(0);
+    this.recipe = { gap: Math.max(level.gap * mode.gap, mode.close || 0), holes: Math.round(level.holes * mode.danger * 0.75), falls: Math.round(level.falls * mode.danger * 0.75), mud: level.mud, traps: (level.traps || 0) * mode.danger * 0.75, balls: Math.round((level.balls || 0) * mode.danger), rolls: Math.round((2 + LEVELS.indexOf(level) * 0.5) * mode.danger), gates: mode.gates, jets: Math.round((level.jets || 0) * (0.5 + mode.danger / 2)), thin: Math.round((level.thin || 0) * (0.5 + mode.danger / 2)), sides: Math.round((level.sides || 0) * (0.5 + mode.danger / 2)), ...(ANIMALS[who].room ? { room: ANIMALS[who].room, soft: ANIMALS[who].room - 5 } : {}) }; this.found = []; this.player0 = ANIMALS[who]; this.most = MOST; this.trial = null; this.trials = trials ? P.plan(this, C.rng(seed + 4242)) : []; this.eaten = 0; this.enter(0);
     // one side mission in the first stretch, the other in the second
     this.missions = (practice || !missions ? [] : C.MISSIONS).map((m, i) => ({ ...m, part: i, state: 'open', t: 0, got: [], rivalTime: m.time + mode.spare + this.rand() * 2, rivalId: m.rival[who] || m.rival.default })); this.time = 0; this.over = null; this.finished = [];
     this.gust = level.gusts ? { state: 'still', t: 9, dir: 1 } : null;
@@ -89,7 +91,7 @@ export class Race {
   lose(cost) {
     const p = this.player; if (this.practice) { this.points = Math.max(0, this.points - cost); return; } this.owed += cost; if (this.owed < LIFE) return;
     this.owed -= LIFE; p.lost++; p.lives--; this.emit('debt', p);
-    if (p.lives <= 0) { this.over = { place: 0, dead: true, why: 'You have no points left. Keep away from fire, snow, fountains and falling things', time: this.time }; this.emit('over', this.over); }
+    if (p.lives <= 0) { this.over = { place: 0, dead: true, why: 'You have no points left. Keep away from fire, snow, fountains, falling things and the sides', time: this.time }; this.emit('over', this.over); }
   }
   // What fell or rolled breaks, and you run on.
   knock(it) { const p = this.player; it.gone = true; p.vs *= 0.6; this.emit('knock', { it, cost: COST }); this.lose(COST); }
@@ -361,6 +363,7 @@ export class Race {
   }
   touches(a, it) {
     const g = C.ground(it.s, a.u), y = a.y - g;
+    if (it.type === 'side') return Math.hypot(a.s - it.s, a.u - it.u) < it.r + 0.35 && y < 1;
     if (it.type === 'cave' || it.type === 'roll' || it.type === 'raft' || it.type === 'geyser' || it.type === 'thin') return false;
     if (it.type === 'ring') return Math.abs(a.s - it.s) < 0.5 && Math.abs(a.u) < C.WIDE && !(Math.abs(a.u - it.gate) < C.HOOP - 0.3 && y < 3.9);
     if (it.type === 'flame') return Math.abs(a.s - it.s) < 0.5 && Math.abs(a.u) < C.WIDE && !a.duck;
@@ -380,6 +383,7 @@ export class Race {
       if (it.gone || Math.abs(it.s - p.s) > 4 || ['mud', 'geyser', 'thin'].includes(it.type)) continue;
       if (it.type === 'food' || it.type === 'leaf') { if (Math.hypot(it.s - p.s, it.u - p.u) < p.eat && Math.abs(C.baseY(it) - p.y) < (p.eat > 2 ? 3 : 1.8)) this.take(it); }
       else if (it.type === 'fall') { if (this.touches(p, it)) this.knock(it); }
+      else if (it.type === 'side') { const on = this.touches(p, it); if (on && !it.on && p.safe <= 0) { const cost = this.practice ? Math.min(SIDE, this.points) : SIDE; p.vs *= 0.85; p.safe = 0.35; this.emit('side', { it, cost }); if (cost) this.lose(cost); } it.on = on; } // each new touch costs again
       else if (SOFT.has(it.type)) { if (!it.flat && this.touches(p, it)) { it.flat = true; const cost = this.practice ? Math.min(5, this.points) : 5; p.vs *= 0.88; this.emit('plant', { it, cost }); if (cost) this.lose(cost); } }
       else if (it.type === 'ring' || it.type === 'flame') { if (p.safe <= 0 && this.touches(p, it)) this.burn(it); }
       else if ((p.charge > 0 || p.heavy) && P.breaks(p, it)) { if (Math.abs(it.s - p.s) < 1.6 && this.touches(p, it)) { it.gone = true; this.emit('smash', { ...it, u: it.u ?? p.u }); } }

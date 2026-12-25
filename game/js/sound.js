@@ -63,6 +63,7 @@ export function makeSound(volume) { // volume: { on, back, fx }
       if (type === 'kicked') tone(fx, { from: 170, till: 60, peak: 0.42 * far, fall: 0.14 });
       if (type === 'smash' || type === 'thud') { hiss(fx, { from: 1900, till: 350, q: 0.8, peak: 0.42, fall: 0.2 }); tone(fx, { from: 120, till: 45, peak: 0.42, fall: 0.22 }); }
       if (type === 'crack') for (const o of [0, 0.07, 0.19]) hiss(fx, { t: now + o, type: 'highpass', from: 1700, peak: 0.42, attack: 0.002, fall: 0.045 });
+      if (type === 'side') { const hot = d.it.look === 'fire'; hiss(fx, hot ? { from: 1500, till: 500, q: 0.6, peak: 0.4, attack: 0.01, fall: 0.4 } : { from: 4200, till: 1800, q: 1.2, peak: 0.35, attack: 0.005, fall: 0.14 }); tone(fx, { from: 300, till: 170, type: 'triangle', peak: 0.16, fall: 0.18 }); }
       if (type === 'plant') { hiss(fx, { from: 3800, till: 2300, q: 0.7, peak: 0.24, attack: 0.02, fall: 0.22 }); if (d.cost) tone(fx, { from: 330, till: 235, type: 'triangle', peak: 0.09, fall: 0.16 }); }
       if (type === 'gust') hiss(back, { from: 260, till: 1100, q: 1.4, peak: 0.75, attack: 1.3, fall: 1.7 });
       if (type === 'avalanche') { hiss(back, { type: 'lowpass', from: 240, till: 90, peak: 0.9, attack: 0.8, fall: 9 }); }

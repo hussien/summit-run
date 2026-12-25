@@ -17,6 +17,8 @@ await race(p, 'fountain', 'rusk', 2, 5, "R.items.some(i=>i.type==='geyser'&&i.st
 await race(p, 'ice', 'tiko', 6, 5, "R.items.some(i=>i.type==='thin'&&i.s-q.s>8&&i.s-q.s<12)", { plain: true });
 await race(p, 'hoop', 'oren', 0, 9, "R.items.some(i=>i.type==='ring'&&i.s-q.s>14&&i.s-q.s<18)", { plain: true });
 await race(p, 'treetops', 'tiko', 0, 8, "R.trial && R.trial.id==='treetops' && q.s>R.trial.s+7");
-await p.click('#gear'); await p.waitForTimeout(200); await save(p, 'settings'); await close();
+await p.click('#gear'); await p.waitForTimeout(200); await save(p, 'settings');
+await race(p, 'sides', 'kesh', 4, 5, "R.items.some(i=>i.type==='side'&&i.look==='fire'&&i.s-q.s>9&&i.s-q.s<12)&&q.s>60", { plain: true, sprint: false });
+await p.evaluate(() => { const G = SummitRun; G.start('kesh', 5, 'race', 2, 'mid'); G.step(185); const R = G.race; for (let i = 0; i < 1500; i++) R.step(1 / 60, ...G.auto(R, { sprint: true })); G.draw(1 / 60); document.getElementById('mapb').click(); }); await p.waitForTimeout(400); await save(p, 'track'); await p.click('#cclose'); await close();
 const m = await open(915, 412, true); await m.p.evaluate(() => { SummitRun.stop(); for (const k of ['forest', 'lake', 'cliffs', 'snow', 'summit', 'final']) SummitRun.seen[k] = 1; }); await m.p.touchscreen.tap(450, 200);
 await race(m.p, 'phone', 'twiga', 2, 5, "q.s>24", { plain: true, sprint: false }); await m.close();

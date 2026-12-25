@@ -24,6 +24,20 @@ Then open http://localhost:8080. Any other web server that serves the `game` fol
 
 Reach the finish before the last rival. A race has three parts, joined by caves, and takes at least three minutes. After every second level the slowest rival leaves the race.
 
+### The ten tracks
+
+![The course map of level 3, a circle](docs/images/track.jpg)
+
+Every level has a track of its own shape, and the start screen shows it.
+
+| Level | Track | Level | Track |
+| --- | --- | --- | --- |
+| 1 | Straight | 6 | Rectangle, three laps |
+| 2 | Curved | 7 | Zigzag and circle |
+| 3 | Circle, three laps | 8 | Oval and rectangle |
+| 4 | Oval, three laps | 9 | Circle, rectangle and curves |
+| 5 | Zigzag | 10 | Zigzag, oval, rectangle and circle |
+
 ### Controls on a computer
 
 | Action | Key | Mouse |
@@ -57,6 +71,7 @@ Hold the stick on the left to run and steer. The buttons on the right do the res
 
 - Every life holds 50 points. Each 50 points you lose cost a life, with a red flash. At 0 points the level is lost.
 - Fire, rolling snow, falling branches, fountains and broken ice cost 20 points per hit. Thorns and toadstools cost 5.
+- Fires, sharp rocks, stakes, thorns, ice and iron spikes stand along both sides of the path, more of them in every level. Each hit costs 5 points.
 - Holes, traps, rivals' kicks, falls, and running into a log, branch or rock cost a life.
 - Food gives points. 50 of them (easy), 100 (mid) or 150 (hard) win a new life.
 - Side missions at the blue lights and the violet challenges of your animal also win a life.
@@ -70,8 +85,10 @@ Hold the stick on the left to run and steer. The buttons on the right do the res
 | **Fire hoop:** too high to jump. Run through the hoop. Slide under a fire curtain, and run through rock tunnels. | **Fountains:** the water bubbles first, then bursts up. Pass when it is still, or go around. |
 | ![Thin ice on the snow mountain](docs/images/ice.jpg) | ![The treetops challenge](docs/images/treetops.jpg) |
 | **Thin ice:** it cracks when you step on it. Sprint, jump, or go around. | **Challenges:** violet flags mark the start. Every animal has two of its own. |
+| ![A fire beside the path](docs/images/sides.jpg) | |
+| **Sides of the path:** fire and sharp things. Stay on the path, or jump over them. | |
 
-The small map at the top right shows what comes next: orange means jump, blue slide, red avoid and green go.
+The small map at the top right shows what comes next: orange means jump, blue slide, red avoid and green go. Red triangles are the things along the sides.
 
 ### The animals
 

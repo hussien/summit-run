@@ -70,12 +70,14 @@ const PATTERN = {
   stripes: `float w=sin(p.z*27.+p.y*9.+sin(p.y*15.+p.x*7.)*1.1); float m=smoothstep(.35,.62,w); c=mix(c,vec3(.018,.012,.01),m*k);`,
   patches: `vec3 q=p*6.2,i=floor(q),f=fract(q); float a=9.,b=9.; for(int x=-1;x<=1;x++)for(int y=-1;y<=1;y++)for(int z=-1;z<=1;z++){ vec3 g=vec3(x,y,z),h=fract(sin(vec3(dot(i+g,vec3(127.1,311.7,74.7)),dot(i+g,vec3(269.5,183.3,246.1)),dot(i+g,vec3(113.5,271.9,124.6))))*43758.5453); float d=length(g+h*.8-f); if(d<a){b=a;a=d;}else if(d<b)b=d; } c=mix(c,vec3(.80,.66,.42),(1.-smoothstep(.07,.15,b-a))*k);`,
 };
-function paint(mat, K) {
-  if (!K.pattern) return; const c = col(K.coat);
-  mat.onBeforeCompile = s => { s.vertexShader = 'varying vec3 vP;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvP=position;');
-    s.fragmentShader = 'varying vec3 vP;\n' + s.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
-      { vec3 c=diffuseColor.rgb,p=vP; float k=1.-smoothstep(.10,.26,distance(vColor.rgb,vec3(${[c.r, c.g, c.b].map(v => v.toFixed(4))}))); ${PATTERN[K.pattern]} diffuseColor.rgb=c; }`); };
-  mat.customProgramCacheKey = () => K.pattern;
+// The faster an animal runs, the redder its coat: warm is 0 when it stands or trots and 1 at the fastest sprint.
+export const warmth = v => Math.max(0, Math.min(1, (v - 6) / 13));
+function paint(mat, K, warm) {
+  const c = col(K.coat);
+  mat.onBeforeCompile = s => { s.uniforms.warm = warm; s.vertexShader = 'varying vec3 vP;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvP=position;');
+    s.fragmentShader = 'varying vec3 vP; uniform float warm;\n' + s.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
+      { vec3 c=diffuseColor.rgb,p=vP; float k=1.-smoothstep(.10,.26,distance(vColor.rgb,vec3(${[c.r, c.g, c.b].map(v => v.toFixed(4))}))); ${PATTERN[K.pattern] || ''} float l=dot(c,vec3(.3,.6,.1)); diffuseColor.rgb=mix(c,vec3(.95,.035,.015)*(.3+.7*sqrt(l)),warm*.85); }`); };
+  mat.customProgramCacheKey = () => 'coat-' + (K.pattern || '');
 }
 
 const ramp = `
@@ -91,8 +93,8 @@ export const HULL = hull(false), GHOST = hull(true);
 export function makeAnimal(kind, opt = {}) { detail = opt.light ? 0.5 : 1; const a = build(kind, opt); detail = 1; return a; }
 function build(kind, { outline = false } = {}) {
   const K = KINDS[kind], root = new THREE.Group(), body = new THREE.Group(); root.add(body); body.position.y = K.leg;
-  const coat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, transparent: outline }), gloss = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.25, transparent: outline });
-  paint(coat, K);
+  const coat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, transparent: outline }), gloss = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.25, transparent: outline }), warm = { value: 0 };
+  paint(coat, K, warm);
   const add = (parent, geo, mat = coat, rim = true) => {
     const m = new THREE.Mesh(geo, mat); m.castShadow = true; parent.add(m);
     if (outline) { m.renderOrder = 6; if (rim) { const a = new THREE.Mesh(geo, GHOST), b = new THREE.Mesh(geo, HULL); a.renderOrder = 4; b.renderOrder = 5; m.add(a, b); } }
@@ -196,7 +198,7 @@ function build(kind, { outline = false } = {}) {
     trunkParts.forEach((j, i) => { j.rotation.x = (i ? 0.08 : 0.05) + Math.sin(clock * 1.6 - i * 0.7) * 0.07 + beat * 0.05 - munch * 0.45 - (air ? 0.2 : 0); j.rotation.z = Math.sin(clock * 1.1 - i * 0.5) * 0.06; });
     for (const [e, x] of ears) e.rotation.y = x * (0.5 + Math.sin(clock * 2.1) * 0.16 + run * 0.25 * Math.sin(f));
   }
-  return { root, body, animate, kind, high: K.leg + K.lift, seat: { w: K.body[2][0], top: K.body[2][1] + arch, z: -L * 0.06, leg: K.leg, size: Math.max(0.86, Math.min(1.08, 0.62 + 0.3 * L)) } };
+  return { root, body, animate, warm, kind, high: K.leg + K.lift, seat: { w: K.body[2][0], top: K.body[2][1] + arch, z: -L * 0.06, leg: K.leg, size: Math.max(0.86, Math.min(1.08, 0.62 + 0.3 * L)) } };
 }
 
 // Manes, a lion's ruff, a trunk with tusks and a giraffe's knobs. Returns the joints of the trunk.

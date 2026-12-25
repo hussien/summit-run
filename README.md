@@ -24,6 +24,8 @@ Then open http://localhost:8080. Any other web server that serves the `game` fol
 
 Reach the finish before the last rival. A race has three parts, joined by caves, and takes at least three minutes. After every second level the slowest rival leaves the race.
 
+The rivals start slower and get faster all the way to the finish. They jump, slide and run through the same obstacles as you. Your own speed is only up to you. The faster an animal runs, the redder its coat.
+
 ### The ten tracks
 
 ![The course map of level 3, a circle](docs/images/track.jpg)
@@ -73,7 +75,8 @@ Hold the stick on the left to run and steer. The buttons on the right do the res
 - Fire, rolling snow, falling branches, fountains and broken ice cost 20 points per hit. Thorns and toadstools cost 5.
 - Fires, sharp rocks, stakes, thorns, ice and iron spikes stand along both sides of the path, more of them in every level. Each hit costs 5 points.
 - Holes, traps, rivals' kicks, falls, and running into a log, branch or rock cost a life.
-- Food gives points. 50 of them (easy), 100 (mid) or 150 (hard) win a new life.
+- Every obstacle you cross cleanly with a jump or a slide gives 10 points, once for each obstacle: logs, roots, branches, fire curtains, rocks, stumps, holes, plants, thin ice, rolling fire, and the harmful things along the sides. They first fill up the points you lost, and the rest are bonus points.
+- Food gives bonus points too. 50 bonus points (easy), 100 (mid) or 150 (hard) win a new life.
 - Side missions at the blue lights and the violet challenges of your animal also win a life.
 - A leaf gives a shield against one hit. While you have it, a blue bubble is around your animal.
 

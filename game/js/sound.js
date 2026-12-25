@@ -87,6 +87,7 @@ export function makeSound(volume) { // volume: { on, back, fx }
       if (type === 'splash') hiss(fx, { from: 900, till: 2600, q: 0.5, peak: 0.55 * far, attack: 0.02, fall: 0.6 });
       if (type === 'fall') hiss(fx, { from: 1300, till: 200, q: 1, peak: 0.26 * far, attack: 0.05, fall: 0.6 });
       if (type === 'snort' && far > 0.5) for (const o of [0, 0.16]) hiss(fx, { t: now + o, from: 420, till: 230, q: 3, peak: 0.75, attack: 0.02, fall: 0.12 });
+      if (type === 'clear') tune([587, 880], 0.06, 0.08);
       if (type === 'food') { for (const o of [0, 0.09]) hiss(fx, { t: now + o, from: 1700, till: 900, q: 1.5, peak: 0.16, fall: 0.045 }); tune(d.pts > 25 ? [659, 784, 1047] : d.pts > 10 ? [659, 880] : [784], 0.07, 0.09); }
       if (type === 'acorn') tune([880, 1175], 0.06, 0.12); if (type === 'leaf' || type === 'found') tune([523, 659, 784], 0.1);
       if (type === 'checkpoint' && d > 5) tune([587, 784], 0.1, 0.08); if (type === 'mission') tune([440, 587, 740], 0.11);

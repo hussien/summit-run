@@ -31,6 +31,9 @@ const near = (v, t, d) => v < t ? Math.min(t, v + d) : Math.max(t, v - d);
 export const COST = 20, LIFE = 50; // points that fire, snow and falling things cost, and how many lost points cost a life
 export const JET = { warn: 1.9, burst: 2.8, all: 4.1, high: 5 }, THIN = 0.75; // a fountain: when it bubbles, when it bursts, when it starts again (seconds), how high; how long thin ice holds you
 export const MOST = 9, FAST = 1.17; // most lives you can have; how much faster the second sprint speed is
+export const RISE = { from: 0.84, to: 1.16 }; // rivals get faster along the way: their speed at the start and at the finish, 1 is their usual speed. The player's speed is only up to the keys
+export const CLEAR = 10; // points for a jump over an obstacle, or a slide under one
+const HALF = { log: 0.75, roots: 0.75, branch: 0.55, flame: 0.5 }; // how deep the things across the path are
 const NONE = () => ({ fwd: false, back: false, left: false, right: false, sprint: false, duck: false });
 
 export class Race {
@@ -66,6 +69,7 @@ export class Race {
   }
   far(a) { let d = a.s; for (let i = 0; i < a.part; i++) d += this.ends[i]; return d; } // metres from the very start
   gap(a) { return this.far(a) - this.far(this.player); }
+  rise(r) { return RISE.from + (RISE.to - RISE.from) * Math.max(0, Math.min(1, this.far(r) / this.total)); } // how fast a rival is by now, by the way it has come
   here(a) { return a.part === this.part; }
   onward(a) { // through the cave at the end of a stretch
     a.s = 2 + Math.max(0, a.s - this.ends[a.part]); a.part++; a.u = Math.max(-7, Math.min(7, a.u)); a.y = C.ground(a.s, a.u); a.vy = 0; a.grounded = true; a.on = null; a.swing = null; a.tunnel = false; a.passed = null;
@@ -92,6 +96,20 @@ export class Race {
     const p = this.player; if (this.practice) { this.points = Math.max(0, this.points - cost); return; } this.owed += cost; if (this.owed < LIFE) return;
     this.owed -= LIFE; p.lost++; p.lives--; this.emit('debt', p);
     if (p.lives <= 0) { this.over = { place: 0, dead: true, why: 'You have no points left. Keep away from fire, snow, fountains, falling things and the sides', time: this.time }; this.emit('over', this.over); }
+  }
+  // Points you win first fill up what you lost, and the rest counts towards a new life.
+  gain(n) { const back = this.practice ? 0 : Math.min(this.owed, n); this.owed -= back; this.points += n - back; this.earned += n; }
+  // Points for every obstacle you jump over or slide under without touching it, once for each.
+  clears() {
+    const p = this.player, air = p.leapt && !p.grounded;
+    for (const it of this.items) {
+      const kind = it.type, half = HALF[kind] ?? (it.r + 0.25); if (it.gone || it.cleared || !(kind in HALF || SPOT.has(kind) || ['hole', 'thin', 'side', 'ball', 'roll'].includes(kind) || (kind === 'fall' && it.state === 'down'))) continue;
+      const d = it.s - p.s, was = it.d; it.d = d; if (Math.abs(d) > 5 || was === undefined || was - d > 2 || was < d) { it.how = null; continue; }
+      if (was > 0 && d <= 0 && (it.u === undefined ? p.u > (it.u0 ?? -C.WIDE) && p.u < (it.u1 ?? C.WIDE) : Math.abs(it.u - p.u) < it.r)) it.how = air ? 'jump' : p.duck && (kind === 'branch' || kind === 'flame') ? 'slide' : null;
+      if (!it.how) continue;
+      if (this.touches(p, it) || (it.how === 'jump' && p.grounded)) it.how = null; // landed on it, or a shield took the hit
+      else if (d <= -half) { it.how = null; it.cleared = true; this.gain(CLEAR); this.emit('clear', { it, pts: CLEAR }); }
+    }
   }
   // What fell or rolled breaks, and you run on.
   knock(it) { const p = this.player; it.gone = true; p.vs *= 0.6; this.emit('knock', { it, cost: COST }); this.lose(COST); }
@@ -152,13 +170,13 @@ export class Race {
       const t = (this.time + it.beat) % JET.all, was = it.state; it.state = t < JET.warn ? 'still' : t < JET.burst ? 'warn' : 'burst'; it.t = it.state === 'still' ? t : it.state === 'warn' ? t - JET.warn : t - JET.burst;
       it.h = it.state === 'burst' ? JET.high * Math.min(1, it.t * 5, (JET.all - t) * 3) : 0; if (it.state !== was && it.state !== 'still' && it.s - p.s > -8 && it.s - p.s < 42) this.emit(it.state === 'warn' ? 'gurgle' : 'gush', it);
       const wet = a => it.h > 0.6 && Math.hypot(a.s - it.s, a.u - it.u) < it.r && a.y - C.ground(it.s, it.u) < it.h;
-      if (!off && p.safe <= 0 && wet(p)) { p.safe = 1.3; p.vy = 10; p.vs *= 0.5; p.grounded = false; p.on = null; p.slide = 0; this.emit('soak', { it, cost: COST }); this.lose(COST); }
+      if (!off && p.safe <= 0 && wet(p)) { p.safe = 1.3; p.vy = 10; p.vs *= 0.5; p.grounded = p.leapt = false; p.on = null; p.slide = 0; this.emit('soak', { it, cost: COST }); this.lose(COST); }
       for (const r of this.rivals) if (this.here(r) && r.slow <= 0 && !r.down && wet(r)) { r.slow = 0.9; r.vy = 7; r.grounded = false; }
     } else if (it.type === 'thin') {
       const on = !off && p.grounded && !p.on && Math.hypot(p.s - it.s, p.u - it.u) < it.r;
       if (it.state === 'whole' && on) { it.state = 'crack'; it.t = 0; this.emit('cracking', it); }
       if (it.state === 'crack' && (it.t += dt) > THIN) { it.state = 'broken'; it.t = 0; this.emit('icebreak', it); }
-      if (it.state === 'broken') { it.t += dt; if (on && p.safe <= 0 && Math.hypot(p.s - it.s, p.u - it.u) < it.r - 0.3) { p.safe = 1.3; p.vy = 9.5; p.vs = Math.min(p.vs, 5); p.grounded = false; p.slide = 0; this.emit('dunk', { it, cost: COST }); this.lose(COST); } }
+      if (it.state === 'broken') { it.t += dt; if (on && p.safe <= 0 && Math.hypot(p.s - it.s, p.u - it.u) < it.r - 0.3) { p.safe = 1.3; p.vy = 9.5; p.vs = Math.min(p.vs, 5); p.grounded = p.leapt = false; p.slide = 0; this.emit('dunk', { it, cost: COST }); this.lose(COST); } }
     }
   }
   busy() { const p = this.player; return !!this.trial || this.trials.some(t => t.state === 'open' && t.part === this.part && t.s > p.s && t.s - p.s < 45); } // a challenge is on, or comes up
@@ -182,7 +200,7 @@ export class Race {
       if (p.fell) { p.vy -= G * dt; p.y = Math.max(p.y + p.vy * dt, C.ground(p.s, p.u) - (p.pit ? 3.2 : 0.5)); if (p.pit) { p.s = near(p.s, p.pit.s, 3 * dt); p.u = near(p.u, p.pit.u, 3 * dt); } } else { p.s += p.vs * dt; p.y = near(p.y, C.surface(p.s, p.u, p.y).y, 6 * dt); }
       if (p.stun <= 0) { this.respawn(); if (this.over) return; }
       press = {};
-    } else { const s = p.s, u = p.u; press = P.moves(this, input, press, dt); this.move(p, input, press, dt); if (this.trials.length && !p.done) P.play(this, input, press, dt, s, u); if (!p.done) { this.playerTouches(dt); this.explore(); } }
+    } else { const s = p.s, u = p.u; press = P.moves(this, input, press, dt); this.move(p, input, press, dt); if (this.trials.length && !p.done) P.play(this, input, press, dt, s, u); if (!p.done) { this.playerTouches(dt); if (!p.stun && !p.ride && !p.tunnel && !p.swing) this.clears(); this.explore(); } }
     if (p.s >= this.end_ && p.part < this.ends.length - 1 && !p.stun) this.onward(p);
     for (const r of this.rivals) if (!r.done) this.rival(r, dt);
     this.drops(dt); this.dangers(dt); this.springs(dt); this.lives(); if (this.over) return;
@@ -205,7 +223,7 @@ export class Race {
   }
 
   move(a, input, press, dt, quiet) {
-    a.munch = Math.max(0, (a.munch || 0) - dt); a.slow = Math.max(0, a.slow - dt); a.kick = Math.max(0, a.kick - dt); a.kickCool = Math.max(0, a.kickCool - dt);
+    a.munch = Math.max(0, (a.munch || 0) - dt); if (!a.isPlayer) a.slide = Math.max(0, (a.slide || 0) - dt); a.slow = Math.max(0, a.slow - dt); a.kick = Math.max(0, a.kick - dt); a.kickCool = Math.max(0, a.kickCool - dt);
     if (a.down > 0) { // in the water or the gap, on the way back
       a.down -= dt; a.vy -= G * dt; a.y = Math.max(a.y + a.vy * dt, C.ground(a.s, a.u) + (a.pit ? -2.6 : 0.2));
       if (a.down <= 0) { a.s = a.back; a.y = C.surface(a.s, a.u, 99).y; a.y = C.ground(a.s, a.u); a.pit = null; a.vs = a.vy = 0; a.grounded = true; }
@@ -245,7 +263,7 @@ export class Race {
     const braking = input.back && !(a.downT < 0.2 && a.vs > 3); // a quick tap, as for a back kick, does not stop you
     const want = braking ? (a.backing && !input.fwd ? -top * 0.7 : 0) : input.fwd ? top : 0;
     const rate = braking ? 22 : want > a.vs ? 13 * a.start : a.vs > top ? 9 : 11;
-    if (a.grounded) { a.leap = false; a.landed = (a.landed ?? 1) + dt; } else a.landed = 0;
+    if (a.grounded) { a.leap = a.leapt = false; a.landed = (a.landed ?? 1) + dt; } else a.landed = 0;
     if ((a.grounded || input.fwd || input.back) && !(a.leap && input.fwd && a.vs > want)) a.vs = near(a.vs, want, (a.grounded ? rate * (want < a.vs ? grip : 0.5 + grip / 2) : rate * 0.35) * dt);
     const side = (input.right ? 1 : 0) - (input.left ? 1 : 0);
     a.vu = near(a.vu, side * (input.side ?? (input.fwd && Math.abs(a.u) < 10 ? 7 : top * (input.fwd ? 0.8 : 1))), (a.grounded ? 45 * grip * grip : 22) * dt);
@@ -253,7 +271,7 @@ export class Race {
       a.wantJump = press.jump ? 0.15 : Math.max(0, (a.wantJump || 0) - dt); a.wantSlide = press.slide && !a.grounded ? 0.3 : Math.max(0, (a.wantSlide || 0) - dt);
       if (press.down && !a.grounded && !a.on) a.vy = Math.min(a.vy, -15); // move down in the air: drop quickly
     }
-    if ((a.isPlayer ? a.wantJump > 0 : press.jump && !a.duck) && a.grounded) { a.wantJump = 0; a.slide = 0; a.duck = false; a.vy = a.hop || (a.swim ? 6 : a.isPlayer ? a.jump * 1.37 : a.jump); /* only a small hop out of the water */ a.grounded = false; a.leap = a.isPlayer && input.fwd && !a.hop; if (a.leap && !(a.landed < 0.6)) // no extra push when hopping without a pause
+    if ((a.isPlayer ? a.wantJump > 0 : press.jump && !a.duck) && a.grounded) { a.wantJump = 0; a.slide = 0; a.duck = false; a.vy = a.hop || (a.swim ? 6 : a.isPlayer ? a.jump * 1.37 : a.jump); /* only a small hop out of the water */ a.grounded = false; a.leapt = !a.on && !a.swim; a.leap = a.isPlayer && input.fwd && !a.hop; if (a.leap && !(a.landed < 0.6)) // no extra push when hopping without a pause
       a.vs = Math.max(a.vs, Math.min(a.vs + 3, 18.5));  if (!quiet) this.emit('jump', a); }
     a.reachUp = press.grab ? 0.25 : Math.max(0, (a.reachUp || 0) - dt);
     if ((press.grab || (a.isPlayer && a.reachUp > 0)) && !a.swing) {
@@ -451,13 +469,15 @@ export class Race {
       else if (gap > 25 && gap < 90) speed = 8.3; else if (gap < -10) speed = 10.4;
       if (this.rivals.length > 1 && this.rivals.filter(o => o !== r && this.far(o) < this.far(r)).length < 1) speed = Math.max(speed, 11.4);
     } else if (this.gap(r) > 28 && !quiet) speed *= this.mode.wait * (this.gap(r) > 90 ? 0.88 : 1); // round 1: rivals wait a little
-    speed *= pace;
+    speed *= pace * this.rise(r);
     if (r.wind > 0) speed = Math.max(2, Math.min(12, p.vs + (p.s - r.s) * 0.8)); // stays beside you to kick
     r.top = near(r.top || speed, speed, (r.wind > 0 ? 40 : 6) * dt);
     if (r.wind > 0 && r.vs > speed + 1) c.fwd = false, c.back = true;
 
     A.next -= dt;
-    if (A.next <= 0) { A.next = 1.8 + this.rand() * 2.6; A.u = -8 + this.rand() * 16; }
+    if (A.next <= 0) { A.next = 1.8 + this.rand() * 2.6; A.u = -8 + this.rand() * 16;
+      const o = this.rand() < 0.6 && this.items.find(i => !i.gone && i.s - r.s > 11 && i.s - r.s < 34 && (SPOT.has(i.type) || i.type === 'hole' || HOP.has(i.type) || i.type === 'branch') && (i.u === undefined || Math.abs(i.u) < 8)); // often they head for what is in the way and leap over it, as you do
+      if (o) { A.u = o.u ?? Math.max(o.u0 + 1, Math.min(o.u1 - 1, A.u)); A.next = Math.max(A.next, (o.s - r.s) / Math.max(r.vs, 6) + 0.3); } }
     let u = A.u;
     if (r.id === 'brakk' && Math.abs(this.gap(r)) < 9 && r.kickCool <= 0 && p.safe <= 0) u = p.u + (r.u > p.u ? 1.2 : -1.2);
     if (A.ramp && r.s > 420 && r.s < 460) u = 8.4;
@@ -473,10 +493,14 @@ export class Race {
     for (const it of this.items) {
       const d = it.s - r.s;
       if (it.gone || d < -1 || d > 11) continue;
-      if ((SPOT.has(it.type) || it.type === 'hole' || it.type === 'geyser' || (it.type === 'fall' && it.state !== 'up')) && !fixed && Math.abs(it.u - r.u) < (it.type === 'hole' ? 2.6 : 2) && d > -0.6) dodge = it.u > 6.5 ? -1 : it.u < -6.5 ? 1 : r.u < it.u ? -1 : 1;
+      if ((SPOT.has(it.type) || it.type === 'hole' || it.type === 'geyser' || (it.type === 'fall' && it.state !== 'up')) && !fixed && Math.abs(it.u - r.u) < (it.type === 'hole' ? 2.6 : 2) && d > -0.6) {
+        const wide = it.type === 'geyser' ? 9 : it.r + 0.25, hop = r.vs * 1.7 * r.jump / G; // they jump too, if the leap is long enough and nothing stands where they land
+        if (it.type !== 'geyser' && hop > wide * 2 + 1.2 && !r.swim && !this.items.some(o => o !== it && !o.gone && (SPOT.has(o.type) || o.type === 'hole' || C.CROSS.includes(o.type)) && o.s - it.s > wide && o.s - it.s < hop + 1 && (o.u === undefined || Math.abs(o.u - r.u) < 2.2))) { if (d > wide && d < wide + Math.max(1, r.vs * 0.14)) c.press.jump = true; continue; }
+        dodge = it.u > 6.5 ? -1 : it.u < -6.5 ? 1 : r.u < it.u ? -1 : 1;
+      }
       const lane = r.u > it.u0 - 0.6 && r.u < it.u1 + 0.6, up = r.on?.kind === 'high' && r.y > C.land(r.s, 0) + 2.2;
       if (HOP.has(it.type) && lane && !up && d > 0.9 && d < Math.max(2, r.vs * 0.3)) c.press.jump = true;
-      if ((it.type === 'branch' || it.type === 'flame') && lane && !up && d < 3 && d > -0.9) c.duck = true;
+      if ((it.type === 'branch' || it.type === 'flame') && (lane || it.type === 'flame') && !up && d < 3 && d > -0.9) { c.duck = true; if (r.grounded) r.slide = 0.12; }
     }
     const e = dodge ? dodge * 3 : u - r.u;
     c.side = Math.min(6, Math.max(1.5, Math.abs(e) * 3)); c.right = e > 0.12; c.left = e < -0.12;

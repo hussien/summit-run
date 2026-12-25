@@ -136,6 +136,12 @@ Three ways to hurt the player:
 - `this.knock(item)`: the item breaks, costs 20 points, and the player runs on
 - `this.loseLife('Why it happened', always, item)`: a life. The first sentence is the reason, the second says what to do. A shield takes the hit first, unless `always` is true, as for falls and holes
 
+Points come back with `this.gain(n)`: first what was lost (`owed`), then towards a new life (`points`). `clears` gives `CLEAR` points for each obstacle that the player jumps over or slides under. It looks at the moment the player passes the middle of the obstacle, and pays when the far side is reached without a touch. If you add an obstacle that can be jumped, add its type there.
+
+Rivals run at `rise(r)` times their usual speed, from `RISE.from` at the start to `RISE.to` at the finish. The player's speed never changes by itself. In `think`, rivals often steer for an obstacle ahead and leap over it, and go around it only when the leap would be too short or something stands where they land.
+
+The coat turns red with speed: `stand` in `main.js` sets `warm` of the model from `warmth(speed)` in `animals.js`, and `paint` mixes the red in on the graphics card.
+
 ## Events
 
 The rules tell the rest of the game what happened with `this.emit(type, data)`. In `main.js`, `heard(type, data)` shows messages and sparks, and passes the event on to `sound.play`.
@@ -149,6 +155,7 @@ The rules tell the rest of the game what happened with `this.emit(type, data)`. 
 | `crack`, `thud`, `rolling`, `rumble`, `gust`, `avalanche` | falling, rolling, wind |
 | `gurgle`, `gush`, `cracking`, `icebreak` | fountains and thin ice |
 | `food`, `leaf`, `life` | eaten, shield found, life won with points |
+| `clear` | an obstacle jumped over or slid under: `{ it, pts }` |
 | `power`, `rivalMove`, `weary` | special move done, by a rival, not possible now |
 | `trial`, `trialEnd`, `acorn`, `chip`, `puff` | challenges |
 | `mission`, `missionEnd`, `checkpoint`, `part`, `finish`, `over` | progress |
@@ -316,7 +323,7 @@ On claude.ai the page saves files through `claude.use('downloads')`. Anywhere el
 | `node tests/sim.mjs layouts` or `race` | many random courses, nobody gets stuck | `course.js`, `race.js` |
 | `node tests/controls.mjs <group>` | real keys, mouse and fingers in Chrome | see below |
 
-Groups in Chrome: `move`, `rules`, `finish`, `new`, `race`, `missions`, `settings`, `screen`, `levels`, `combos`, `sound`, `places`, `jobs`, `map`, `feel`, `story`, `sprint`, `touch`, `rider`, `files`, `gates` (fire, tunnels, dives, rolling things), `mouse` (mouse, fountains, thin ice), `powers`, `tracks` (special moves and challenges), `live` (real time and memory).
+Groups in Chrome: `move`, `rules`, `finish`, `new`, `race`, `missions`, `settings`, `screen`, `levels`, `combos`, `sound`, `places`, `jobs`, `map`, `feel`, `story`, `sprint`, `touch`, `rider`, `files`, `gates` (fire, tunnels, dives, rolling things), `mouse` (mouse, fountains, thin ice), `powers`, `tracks` (special moves and challenges), `clear` (points for clean jumps and slides, rivals, red coats), `live` (real time and memory).
 
 A test in Chrome stops the clock with `SummitRun.stop()`, presses a real key, and steps by hand:
 

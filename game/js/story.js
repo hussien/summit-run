@@ -69,7 +69,7 @@ export function makeStory({ scene, camera, get, model, own, hush }) {
     add(o) { stage.add(o); bag.push(o); return o; },
     actor(id, at, face = 0, opt = {}) { // face: degrees, 0 looks along the race, 90 to the right, 180 back
       let m = opt.kid ? null : id === runners.me ? own(id) : id === 'tumo' ? (kids.tumo ||= tortoise()) : model(id); if (opt.kid) m = kids[opt.kid] ||= makeAnimal(opt.kind, { light: true });
-      if (m.root.parent !== scene) scene.add(m.root); m.root.visible = true; m.root.scale.setScalar(opt.size ?? (id === 'tumo' ? 1.15 : ANIMALS[id]?.size || 1)); m.root.rotation.set(0, 0, 0); if (m.tag) m.tag.hidden = true;
+      if (m.root.parent !== scene) scene.add(m.root); m.root.visible = true; if (m.warm) m.warm.value = 0; m.root.scale.setScalar(opt.size ?? (id === 'tumo' ? 1.15 : ANIMALS[id]?.size || 1)); m.root.rotation.set(0, 0, 0); if (m.tag) m.tag.hidden = true;
       const q = { m, id, s: at[0], u: at[1], h: at[2] || 0, face, run: 0, vs: 0, vu: 0, vy: 0, stride: Math.random(), grounded: true, slide: 0, kick: 0, munch: 0, duck: false, swing: null, isPlayer: id === runners.me, kickDir: 'front', talk: false }; cast.push(q); return q;
     },
     who(id) { return cast.find(q => q.id === id); },

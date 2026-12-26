@@ -2,9 +2,11 @@
 // voice/<language>.mp3 holds all recordings one after the other, and voice/<language>.json says where each one is: { line: [first byte, bytes] }.
 // A line without a recording is read by the voice of the device, if it has one for that language.
 const PITCH = { brakk: 0.93, tumo: 0.95 };
+// Some places that keep files put a label (ID3) in front of an MP3. The index counts from behind it.
+const label = buffer => { const b = new Uint8Array(buffer, 0, 10); return b[0] === 73 && b[1] === 68 && b[2] === 51 ? 10 + (b[6] << 21 | b[7] << 14 | b[8] << 7 | b[9]) : 0; };
 export function makeVoice(volume, sound) {
   const packs = {}; let lang = 'en', turn = 0, until = 0, urgent = false, sources = [], reading = false; const now = () => performance.now() / 1000;
-  const load = code => packs[code] ||= Promise.all([fetch(`voice/${code}.json`).then(r => r.ok ? r.json() : Promise.reject()), fetch(`voice/${code}.mp3`).then(r => r.ok ? r.arrayBuffer() : Promise.reject())]).then(([index, bytes]) => ({ index, bytes, ready: {} })).catch(() => { delete packs[code]; return { index: {}, bytes: null, ready: {} }; });
+  const load = code => packs[code] ||= Promise.all([fetch(`voice/${code}.json`).then(r => r.ok ? r.json() : Promise.reject()), fetch(`voice/${code}.mp3`).then(r => r.ok ? r.arrayBuffer() : Promise.reject())]).then(([index, bytes]) => ({ index, bytes: bytes.slice(label(bytes)), ready: {} })).catch(() => { delete packs[code]; return { index: {}, bytes: null, ready: {} }; });
   const silent = () => !volume.on || !volume.voice || !(volume.all ?? 0.8);
   function stop() { turn++; until = 0; urgent = false; for (const s of sources) try { s.stop(); } catch {} sources = []; if (reading) { reading = false; speechSynthesis.cancel(); } }
   function device(text, then) { // the voice that the device itself has

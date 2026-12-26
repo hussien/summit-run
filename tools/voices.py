@@ -57,6 +57,8 @@ def main(listing, lang, folder, *again):
     clips = {}
     if os.path.exists(index_file) and '--all' not in again:
         data = open(sound_file, 'rb').read()
+        if data[:3] == b'ID3':  # a label that some places put in front of an MP3
+            data = data[10 + (data[6] << 21 | data[7] << 14 | data[8] << 7 | data[9]):]
         clips = {k: data[a:a + n] for k, (a, n) in json.load(open(index_file)).items()}
     tts = None
     for l in lines:

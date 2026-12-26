@@ -309,7 +309,7 @@ The rules (`race.js`, `powers.js`, `course.js`, `levels.js`) stay English. `main
 
 1. Add the English text with its translation to `lang/fr.js` and `lang/ar.js`. A value can be a function, for plurals and for words that change with the animal.
 2. `node tests/texts.mjs` names every text that is missing in a language.
-3. To have it spoken, add it to `CALLS` or to a moment of `CHEERS` in `lines.js`, and record it with `tools/voices.py`. The top of that file says how. Record it again when the words change.
+3. To have it spoken, add it to `CALLS` or to a moment of `CHEERS` in `lines.js`, and record it: English and French with `tools/voices.py`, Arabic with `tools/voices_ar.py`. The top of each file says how. The Arabic voice reads `tools/arabic.txt`, where every line is written with tashkeel, the way it sounds in Cairo. Write normal words: يَابْنِي, not stretched spellings. Record it again when the words change.
 
 `speak(line)` says a line, `cheer('fast')` picks one of a moment. Cheers never cut off another message and are never shown as text. A line without a recording is read by the voice of the device, if it has one for the language.
 

@@ -130,4 +130,4 @@ A voice says the race messages, the story, and cheers you on: when you sprint, p
 
 ## License
 
-No license has been chosen for the game yet, so all rights stay with the author. `game/vendor` holds Three.js, which has the [MIT license](game/vendor/LICENSE). The voices were made with [Supertonic 3](https://github.com/supertone-inc/supertonic) through [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx).
+No license has been chosen for the game yet, so all rights stay with the author. `game/vendor` holds Three.js, which has the [MIT license](game/vendor/LICENSE). The voices are computer-made: English and French with [Supertonic 3](https://github.com/supertone-inc/supertonic) through [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx), Egyptian Arabic with [VoiceTut](https://github.com/MohammedAly22/VoiceTuT-TTS).

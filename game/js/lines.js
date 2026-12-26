@@ -8,11 +8,11 @@ export const CALLS = [
 ];
 // A friend who cheers you on. For each moment one of these is picked, never the same one twice in a row. Only the voice says them.
 export const CHEERS = {
-  fast: ["Let's go fast!", 'That is it, go go go!', 'Fly, my friend!', 'Nobody can catch you now!'],
-  care: ['Take care, bro!', 'Watch out ahead!', 'Eyes open, boss!', 'Easy now, danger ahead!'],
-  edge: ["Don't you fall, boss!", 'Mind the hole, bro!', 'Careful, look where you step!'],
+  fast: ["Let's go fast!", 'That is it, go go go!', 'Fly, my friend!', 'Nobody can catch you now!', 'Yes, my boy!'],
+  care: ['Take care, bro!', 'Watch out ahead!', 'Eyes open, boss!', 'Easy now, danger ahead!', 'Take care, my boy!'],
+  edge: ["Don't you fall, boss!", 'Mind the hole, bro!', 'Careful, look where you step!', 'Careful not to fall!'],
   cliff: ['Get away from the edge, bro!', 'You are too close to the edge!'],
-  clean: ['Fantastic!', 'Very nice, keep going!', 'What a jump, champion!', 'Beautiful!', 'You are a pro!', 'Smooth as butter!'],
+  clean: ['Fantastic!', 'Very nice, keep going!', 'What a jump, champion!', 'Beautiful!', 'You are a pro!', 'Smooth as butter!', 'Yes, boss!', 'Exactly right!'],
   streak: ['Unbelievable, nobody can stop you!', 'You are on fire, champion!'],
   ahead: ['You passed him, well played!', 'Bye bye, see you at the finish!', 'One less in front of you!'],
   behind: ['He passed you! Catch him!', 'Are you going to let him go?', 'Come on, get your place back!'],

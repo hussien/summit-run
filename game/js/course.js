@@ -133,6 +133,12 @@ export function rng(seed) { let a = seed >>> 0; return () => { a = (a + 0x6D2B79
 export const GATES = ['ring', 'flame', 'cave'], CROSS = ['log', 'roots', 'branch', ...GATES], WIDE = 13, HOOP = 2.1, CAVE = { len: 13, w: 2.5, wide: 17, high: 2.6 };
 // What stands along both sides of the path. Touching one costs points and never a life.
 export const SIDES = { forest: ['fire', 'bramble', 'stakes', 'rock'], lake: ['stakes', 'fire', 'rock', 'bramble'], cliffs: ['rock', 'fire', 'stakes', 'iron'], snow: ['ice', 'stakes', 'fire', 'rock'], summit: ['iron', 'fire', 'ice', 'rock'] };
+// What sweeps over the path: a log on ropes, and a whirlwind. wide: metres to each side; time: seconds there and back; along: metres it moves up and down the path
+export const SWEEP = { pend: { r: 1.15, wide: 5.6, time: 4.2, along: 0, rope: 9 }, twist: { r: 1.5, wide: 6.2, time: 7.5, along: 3 } }, SWAY = { wide: 3.2, time: 6.5 };
+const turn = (t, time) => Math.sin(t / time * Math.PI * 2);
+export const sweepU = (it, t) => SWEEP[it.type].wide * turn(t + it.beat, SWEEP[it.type].time);
+export const sweepS = (it, t) => it.s0 + SWEEP[it.type].along * turn(t + it.beat, 4.7);
+export const gateAt = (it, t) => it.sway ? it.sway.mid + SWAY.wide * turn(t + it.sway.beat, SWAY.time) : it.gate;
 export const SPOTS = ['thorn', 'stump', 'toadstool', 'rock'];
 const within = (s, list) => list.some(([a, b]) => s > a && s < b);
 // How high a thing on the course floats or stands: on the high path or on the land.
@@ -144,13 +150,16 @@ export const ROOM = 40, SOFT = 34, MIDDLE = 4;
 
 // Every round gets its own course: other obstacles, in other places, chosen from the seed.
 export function makeItems(seed, diet = ['berry', 'egg'], woods = [], lv = {}) {
-  const { gap = 1, holes = 0, falls = 0, mud = 1, traps = 0, balls = 0, rolls = 0, gates = 0, jets = 0, thin = 0, sides = 0, end = LENGTH, room = ROOM, soft = SOFT, clear = [] } = lv, items = [], r = rng(seed), pick = l => l[Math.floor(r() * l.length)], cross = [];
+  const { gap = 1, holes = 0, falls = 0, mud = 1, traps = 0, balls = 0, rolls = 0, gates = 0, jets = 0, thin = 0, sides = 0, odd = 0, kinds: odds = [], bolts = 0, sway = 0, end = LENGTH, room = ROOM, soft = SOFT, clear = [] } = lv, items = [], r = rng(seed), pick = l => l[Math.floor(r() * l.length)], cross = [];
   const far = (s, l, d) => l.every(o => Math.abs((o.s ?? o) - s) > d);
   // across the path: jump over logs and roots, slide under branches
   const jumps = 0.25 + r() * 0.5; let run = 0, prev = '';
   const ford = S.ford === undefined ? [] : [[FORD.a - 8, FORD.b]];
   for (let s = 100 + r() * 14; s < 1062;) {
     if (within(s, ford) || within(s, [[321, 397], [424, 494], [597, 618], [655, 736], [860, 884]]) || !far(s, CHECKPOINTS, 5)) { s += 1 + r() * 3; continue; }
+    if (odd && end - s > 45 && !within(s, ford.map(([a, b]) => [a - 14, b])) && !within(s, [[300, 400], [428, 482], [494, 628], [655, 806], [846, 972]]) && r() < odd) { // a swinging log or a whirlwind
+      const type = pick(odds); cross.push({ type, s, s0: s, u: 0, r: SWEEP[type].r, beat: r() * 9 }); prev = ''; run = 0; s += room + r() * Math.max(6, 78 * (gap - 0.55)); continue;
+    }
     if (r() < gates && end - s > 45 && !within(s, ford.map(([a, b]) => [a - 16, b])) && !within(s, [[300, 400], [406, 500], [496, 640], [640, 744], [706, 812], [838, 976], [1030, 1100]])) { // a gate, in the parts of the path where nothing else leads around it
       const n = r(), type = cross.at(-1)?.type === 'cave' ? 'ring' : n < 0.4 ? 'ring' : n < 0.72 ? 'flame' : 'cave', o = { type, s, u0: -WIDE, u1: WIDE, gate: -5 + r() * 10 }; if (type === 'cave') o.len = CAVE.len; cross.push(o); prev = ''; run = 0; s += room + (o.len || 0) + r() * Math.max(6, 78 * (gap - 0.55)); continue;
     }
@@ -163,6 +172,7 @@ export function makeItems(seed, diet = ['berry', 'egg'], woods = [], lv = {}) {
     else if (q < 0.17) u1 = 2; else if (q < 0.34) u0 = -2;
     cross.push({ type, s, u0, u1 }); s += room + r() * Math.max(6, 78 * (gap - 0.55));
   }
+  if (sway) for (const o of cross) if (o.type === 'ring' && r() < sway) o.sway = { mid: Math.max(-3, Math.min(3, o.gate)), beat: r() * 9 }; // hoops that move from side to side
   const landing = (s, u, rad = 1) => (Math.abs(u) - rad < MIDDLE && cross.some(o => s > o.s && s < o.s + soft)) || cross.some(o => GATES.includes(o.type) && s > o.s - 16 && s < o.s + (o.len || 0) + 7); // nothing stands in front of a gate or in a tunnel
   items.push(...cross);
   // single obstacles: three of the four kinds in any one round
@@ -181,11 +191,15 @@ export function makeItems(seed, diet = ['berry', 'egg'], woods = [], lv = {}) {
   items.push(...pits);
   const drops = []; for (let i = 0; i < 900 && drops.length < falls; i++) { const s = 90 + r() * 960; if (calm(s, 9) && far(s, drops, 22) && far(s, cross, 6) && far(s, pits, 5)) drops.push({ type: 'fall', s, u: -6 + r() * 12, aim: (r() - 0.5) * 2.4, r: 1.35, state: 'up', t: 0 }); }
   items.push(...drops);
+  // lightning: three strikes in a row, each aimed at you when you come near
+  const sky = []; for (let i = 0; i < 1500 && sky.length < bolts * 3; i++) { const s = 90 + r() * 930, row = [s, s + 13, s + 26]; if (row.every(q => q < end - 40 && calm(q, 9) && !within(q, ford) && !within(q, [[708, 806], [846, 972]]) && !cross.some(o => GATES.includes(o.type) && q > o.s - 22 && q < o.s + (o.len || 0) + 6) && far(q, cross, 5) && far(q, drops, 9)) && far(s, sky, 45)) sky.push(...row.map(q => ({ type: 'bolt', s: q, u: 0, r: 1.7, state: 'up', t: 0 }))); }
+  items.push(...sky);
   const across = []; for (let i = 0; i < 900 && across.length < balls; i++) { const s = 130 + r() * 700; if (calm(s, 9) && far(s, across, 38) && far(s, cross, 5) && far(s, drops, 20) && far(s, pits, 5)) across.push({ type: 'ball', s, u: 26, r: 1.15, state: 'up', roll: 0 }); }
   items.push(...across);
   // fire or snow that rolls towards you: it starts about 58 m ahead and meets you 12 to 34 m before its own place
-  const come = []; for (let i = 0; i < 900 && come.length < rolls; i++) { const s = 150 + r() * (end - 200); if (far(s, come, 60) && !within(s, [[330, 440], [440, 520], [520, 650], [668, 760], [716, 830]]) && cross.every(o => !GATES.includes(o.type) || o.s + (o.len || 0) < s - 40 || o.s > s + 4)) come.push({ type: 'roll', s, u: -6 + r() * 12, r: 1.3, state: 'up', roll: 0 }); }
+  const come = []; for (let i = 0; i < 900 && come.length < rolls; i++) { const s = 150 + r() * (end - 200); if (far(s, come, 60) && !within(s, [[330, 440], [440, 520], [520, 650], [668, 760], [716, 830]]) && cross.every(o => !(GATES.includes(o.type) || SWEEP[o.type]) || o.s + (o.len || 0) < s - 40 || o.s > s + 4)) come.push({ type: 'roll', s, u: -6 + r() * 12, r: 1.3, state: 'up', roll: 0 }); }
   items.push(...come);
+  if (odd) for (let i = items.length - 1; i >= 0; i--) if (['fall', 'ball', 'hole', 'trap'].includes(items[i].type) && cross.some(o => SWEEP[o.type] && Math.abs(o.s - items[i].s) < (items[i].type === 'fall' || items[i].type === 'ball' ? 16 : 7))) items.splice(i, 1); // one thing at a time beside a swinging log or a whirlwind
   // food: 10 points on the path, 25 for a treat, 50 at a hidden place or at the end of the high path
   const free = (s, u) => far(s, cross, 2.4) && spots.every(o => Math.hypot(o.s - s, o.u - u) > 2.3) && pits.every(o => Math.hypot(o.s - s, o.u - u) > o.r + 0.6);
   const food = (s, u, pts, high = 0) => items.push({ type: 'food', food: diet[pts > 10 ? 1 : 0], s, u, pts, high });

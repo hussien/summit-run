@@ -74,6 +74,10 @@ export function makeSound(volume) { // volume: { on, all, back, fx, voice }
       if (type === 'weary') tone(fx, { from: 260, till: 190, type: 'triangle', peak: 0.1, fall: 0.18 }); if (type === 'rivalMove') hiss(fx, { from: 600, till: 2000, q: 1, peak: 0.2 * far, attack: 0.04, fall: 0.3 });
       if (type === 'chip') { tone(fx, { from: 210, till: 70, peak: 0.45, fall: 0.14 }); hiss(fx, { from: 2400, till: 700, q: 1, peak: 0.3, fall: 0.1 }); } if (type === 'puff') hiss(fx, { from: 400, till: 1300, q: 1.2, peak: 0.34, attack: 0.25, fall: 0.8 });
       if (type === 'trial') tune([392, 523, 659, 784], 0.08, 0.13); if (type === 'trialEnd') tune(d.state === 'won' ? [523, 659, 784, 1047, 1319] : [392, 330], 0.1, 0.17);
+      if (type === 'whoosh') hiss(fx, { type: 'lowpass', from: 260, till: 620, peak: 0.42 * far, attack: 0.18, fall: 0.35 });
+      if (type === 'bolt') for (const o of [0, 0.12, 0.24, 0.36]) tone(fx, { t: now + o, type: 'square', from: 900 + o * 1600, till: 1100 + o * 1600, peak: 0.05, attack: 0.005, fall: 0.07 });
+      if (type === 'strike') { hiss(fx, { type: 'highpass', from: 2400, till: 500, peak: 0.6, attack: 0.002, fall: 0.22 }); hiss(back, { type: 'lowpass', from: 1100, till: 60, peak: 0.9, attack: 0.01, fall: 1.9 }); tone(fx, { from: 140, till: 38, peak: 0.55, fall: 0.35 }); }
+      if (type === 'bash') { if (d.it.type === 'twist') hiss(fx, { from: 500, till: 2200, q: 1.4, peak: 0.55, attack: 0.08, fall: 0.9 }); else { tone(fx, { from: 130, till: 42, peak: 0.6, fall: 0.28 }); hiss(fx, { from: 1500, till: 300, q: 0.8, peak: 0.4, fall: 0.2 }); } }
       if (type === 'gurgle') for (const o of [0, 0.16, 0.3, 0.42, 0.52]) tone(fx, { t: now + o, from: 150 + o * 200, till: 260 + o * 300, peak: 0.13 * far, attack: 0.02, fall: 0.1 });
       if (type === 'gush') hiss(fx, { from: 700, till: 2300, q: 0.4, peak: 0.42 * far, attack: 0.05, fall: 1.2 });
       if (type === 'soak' || type === 'dunk') { hiss(fx, { from: 900, till: 2600, q: 0.5, peak: 0.6, attack: 0.02, fall: 0.6 }); tone(fx, { from: 180, till: 60, peak: 0.35, fall: 0.2 }); }

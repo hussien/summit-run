@@ -62,6 +62,7 @@ export function makeChart(cv) {
       // obstacles only show when you are close enough to tell them apart
       if (k > 2.2) for (const i of race.items) { const [x, y] = at(i.s, i.u ?? 0); if (i.gone || !on(x, y, 90)) continue;
         if (i.type === 'ring' || i.type === 'cave') { const t = Math.max(3, m(i.len || 0.9)), W = i.len ? C.CAVE.wide : C.WIDE, v = i.len ? C.CAVE.w : C.HOOP, mid = i.s + (i.len || 0) / 2; line(mid, -W, W, t, i.len ? '#6f685d' : MAP.ROUND); line(mid, i.gate - v, i.gate + v, t, MAP.GO); }
+        else if (C.SWEEP[i.type]) { line(i.s, -C.SWEEP[i.type].wide, C.SWEEP[i.type].wide, 2, 'rgba(255,90,60,.6)'); disc(x, y, Math.max(4, m(i.r)), i.type === 'pend' ? '#b98a5a' : '#f2f8ff', MAP.ROUND); } else if (i.type === 'bolt') { if (i.state === 'burn') disc(x, y, Math.max(3, m(i.r)), '#ff8a2a', MAP.ROUND); }
         else if (i.type === 'raft') line(i.s, -20, 20, 4, MAP.SLIDE);
         else if (C.CROSS.includes(i.type)) line(i.s, i.u0, i.u1, Math.max(3, m(0.9)), i.type === 'branch' || i.type === 'flame' ? MAP.SLIDE : MAP.JUMP);
         else if (i.type === 'side') { const t = Math.max(3, m(0.9)); g.fillStyle = MAP.ROUND; g.beginPath(); g.moveTo(x, y - t); g.lineTo(x + t, y + t * 0.8); g.lineTo(x - t, y + t * 0.8); g.closePath(); g.fill(); }

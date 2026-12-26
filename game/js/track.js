@@ -17,6 +17,12 @@ export const TRACKS = {
   ovalrect: { name: 'Oval and rectangle', make: () => [[60, 0], [220, -180], [100, 0], [60, 90], [120, 0], [60, 90], [100, 0], [220, -180], [90, 0]] },
   circurve: { name: 'Circle, rectangle and curves', make: () => [[40, 0], [420, 360], [60, 0], [60, -90], [110, 0], [60, 90], [60, 0], [110, 60], [110, -60]] },
   all: { name: 'Zigzag, oval, rectangle and circle', make: () => [[25, 0], [28, 50], [64, 0], [52, -100], [64, 0], [28, 50], [25, 0], [170, -180], [44, 0], [54, 90], [34, 0], [54, 90], [16, 0], [356, -360], [16, 0]] },
+  // after the summit
+  hairpins: { name: 'Hairpin bends', make: () => [[40, 0], [55, 90], [40, 0], ...[-180, 180, -180, 180].flatMap(a => [[110, a], [70, 0]]), [30, 0], [55, -90], [90, 0]] },
+  eight: { name: 'Figure eight', loop: true, make: () => [[76.7, 0], [361.6, 270], [153.4, 0], [361.6, -270], [76.7, 0]] },
+  clover: { name: 'Four-leaf clover', loop: true, make: () => [0, 1, 2, 3].flatMap(() => [[34.25, 0], [126, 180], [63, -90], [34.25, 0]]) },
+  winding: { name: 'Bends that get tighter', make: () => [[40, 0], [200, 100], [180, -140], [160, 160], [140, -170], [120, 170], [100, -120], [90, 0]] },
+  grand: { name: 'Hairpins, clover and circle', make: () => [[24, 0], [50, 90], [20, 0], [100, -180], [40, 0], [100, 180], [20, 0], [50, -90], [34, 0], [120, 180], [62, -90], [30, 0], [360, -360], [20, 0]] },
 };
 
 // For every metre: place, heading, and how far the land reaches on each side before it would run into itself

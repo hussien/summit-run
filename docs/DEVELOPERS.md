@@ -47,7 +47,7 @@ SummitRun.plain = true                         // no violet challenges in the ne
 | `game/js/course.js` | The shape of the land, the five places (`SCENES`), and `makeItems`, which puts obstacles on a course | no |
 | `game/js/track.js` | The shape of the track in each level (`TRACKS`), and the sums that lay the course along it | no |
 | `game/js/bend.js` | Bends everything that is drawn along that shape, on the graphics card | yes |
-| `game/js/levels.js` | The ten levels and three difficulties, as numbers | no |
+| `game/js/levels.js` | The fifteen levels and three difficulties, as numbers | no |
 | `game/js/world.js` | Draws land, plants, water, sky, weather and obstacles | yes |
 | `game/js/animals.js` | Builds and moves the animal models | yes |
 | `game/js/trials.js` | Draws challenges, special moves and the shield bubble | yes |
@@ -125,7 +125,7 @@ The world is built on a straight course: `x` is `u` and `z` is `-s`. `bend.js` c
 
 In order, roughly:
 
-1. `drops`, `dangers`, `springs`: falling branches, snowballs, rolling fire, wind, avalanche, fountains, thin ice
+1. `drops`, `dangers`, `springs`, `sweeps`: falling branches, snowballs, rolling fire, wind, avalanche, fountains, thin ice, swinging logs, whirlwinds, lightning, moving hoops
 2. `powers.moves`: does the input ask for a special move? It takes the used keys away and returns the rest
 3. `move`: speed, jump, gravity, ground, swimming, vines, tunnels
 4. `powers.play`: the challenge that is on
@@ -184,10 +184,14 @@ All levels are in the list `TEN` in `levels.js`. Values you leave out are 0 or 1
 | `holes`, `falls`, `balls`, `jets`, `thin` | how many holes, falling branches, snowballs, rows of fountains and sheets of thin ice in each part |
 | `mud`, `traps` | more mud, share of obstacles that are traps |
 | `rain`, `snow`, `storm`, `wind`, `gusts`, `view`, `look` | weather, sight and light |
+| `odd`, `kinds` | how often a swinging log (`pend`) or a whirlwind (`twist`) stands in place of something across the path, and which of the two. Their movement is `SWEEP` in `course.js` |
+| `bolts` | groups of three lightning strikes in each part |
+| `sway`, `gates` | share of the fire hoops that move, and more of all gates |
+| `near` | how many metres ahead of the player rivals begin to wait, 28 if not given. Smaller is easier |
 | `avalanche` | true for an avalanche from behind |
 | `rivals` | how many start |
 
-Then run `node tests/levels.mjs mid`, which plays every level and prints how often a careful but imperfect player wins. The number of levels is used in some places as ten: the story (`HOME` in `main.js`, and in `story.js` the scenes before levels 3, 5, 7, 9 and 10), `hard: i / 9` in `levels.js`, and the level buttons. Search for them when you add an eleventh level.
+Then run `node tests/levels.mjs mid`, which plays every level and prints how often a careful but imperfect player wins. The story ends with level 10, which is `STORY` in `levels.js`. The levels after it are extra: a scene comes before the first of them (`beyond`) and after the last (`crown`). To add one, add a line to `ALL` in `levels.js`, its texts in both languages, the recording of its name, and the columns of `#levels` in `index.html`. A rival leaves after every second level, so give two levels in a row the same number of `rivals`.
 
 ### Change how hard it is
 
@@ -353,7 +357,7 @@ On claude.ai the page saves files through `claude.use('downloads')`. Anywhere el
 | `node tests/sim.mjs layouts` or `race` | many random courses, nobody gets stuck | `course.js`, `race.js` |
 | `node tests/controls.mjs <group>` | real keys, mouse and fingers in Chrome | see below |
 
-Groups in Chrome: `move`, `rules`, `finish`, `new`, `race`, `missions`, `settings`, `screen`, `levels`, `combos`, `sound`, `places`, `jobs`, `map`, `feel`, `story`, `sprint`, `touch`, `rider`, `files`, `gates` (fire, tunnels, dives, rolling things), `mouse` (mouse, fountains, thin ice), `powers`, `tracks` (special moves and challenges), `clear` (points for clean jumps and slides, rivals, red coats), `lang` (languages, right to left, recordings, cheers), `live` (real time and memory).
+Groups in Chrome: `move`, `rules`, `finish`, `new`, `race`, `missions`, `settings`, `screen`, `levels`, `combos`, `sound`, `places`, `jobs`, `map`, `feel`, `story`, `sprint`, `touch`, `rider`, `files`, `gates` (fire, tunnels, dives, rolling things), `mouse` (mouse, fountains, thin ice), `powers`, `tracks` (special moves and challenges), `beyond` (the levels after the summit), `clear` (points for clean jumps and slides, rivals, red coats), `lang` (languages, right to left, recordings, cheers), `live` (real time and memory).
 
 A test in Chrome stops the clock with `SummitRun.stop()`, presses a real key, and steps by hand:
 

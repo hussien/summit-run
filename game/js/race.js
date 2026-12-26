@@ -42,7 +42,7 @@ export class Race {
     this.practice = practice; // practice: no rivals, no side missions, and lives are not counted
     this.rand = C.rng(seed); this.emit = emit; this.who = who;
     this.seed = seed; this.ends = practice ? [C.LENGTH] : C.ENDS; this.total = this.ends.reduce((a, b) => a + b, 0); this.part = 0; this.courses = []; this.points = 0; this.owed = 0; this.earned = 0; this.goal = practice ? 0 : mode.goal;
-    this.recipe = { gap: Math.max(level.gap * mode.gap, mode.close || 0), holes: Math.round(level.holes * mode.danger * 0.75), falls: Math.round(level.falls * mode.danger * 0.75), mud: level.mud, traps: (level.traps || 0) * mode.danger * 0.75, balls: Math.round((level.balls || 0) * mode.danger), rolls: Math.round((2 + LEVELS.indexOf(level) * 0.5) * mode.danger), gates: mode.gates, jets: Math.round((level.jets || 0) * (0.5 + mode.danger / 2)), thin: Math.round((level.thin || 0) * (0.5 + mode.danger / 2)), sides: Math.round((level.sides || 0) * (0.5 + mode.danger / 2)), ...(ANIMALS[who].room ? { room: ANIMALS[who].room, soft: ANIMALS[who].room - 5 } : {}) }; this.found = []; this.player0 = ANIMALS[who]; this.most = MOST; this.trial = null; this.trials = trials ? P.plan(this, C.rng(seed + 4242)) : []; this.eaten = 0; this.enter(0);
+    this.recipe = { gap: Math.max(level.gap * mode.gap, mode.close || 0), holes: Math.round(level.holes * mode.danger * 0.75), falls: Math.round(level.falls * mode.danger * 0.75), mud: level.mud, traps: (level.traps || 0) * mode.danger * 0.75, balls: Math.round((level.balls || 0) * mode.danger), rolls: Math.round((2 + LEVELS.indexOf(level) * 0.5) * mode.danger), gates: Math.min(0.9, mode.gates * (level.gates || 1)), odd: level.odd || 0, kinds: level.kinds, bolts: Math.round((level.bolts || 0) * (0.5 + mode.danger / 2)), sway: level.sway || 0, jets: Math.round((level.jets || 0) * (0.5 + mode.danger / 2)), thin: Math.round((level.thin || 0) * (0.5 + mode.danger / 2)), sides: Math.round((level.sides || 0) * (0.5 + mode.danger / 2)), ...(ANIMALS[who].room ? { room: ANIMALS[who].room, soft: ANIMALS[who].room - 5 } : {}) }; this.found = []; this.player0 = ANIMALS[who]; this.most = MOST; this.trial = null; this.trials = trials ? P.plan(this, C.rng(seed + 4242)) : []; this.eaten = 0; this.enter(0);
     // one side mission in the first stretch, the other in the second
     this.missions = (practice || !missions ? [] : C.MISSIONS).map((m, i) => ({ ...m, part: i, state: 'open', t: 0, got: [], rivalTime: m.time + mode.spare + this.rand() * 2, rivalId: m.rival[who] || m.rival.default })); this.time = 0; this.over = null; this.finished = [];
     this.gust = level.gusts ? { state: 'still', t: 9, dir: 1 } : null;
@@ -103,7 +103,7 @@ export class Race {
   clears() {
     const p = this.player, air = p.leapt && !p.grounded;
     for (const it of this.items) {
-      const kind = it.type, half = HALF[kind] ?? (it.r + 0.25); if (it.gone || it.cleared || !(kind in HALF || SPOT.has(kind) || ['hole', 'thin', 'side', 'ball', 'roll'].includes(kind) || (kind === 'fall' && it.state === 'down'))) continue;
+      const kind = it.type, half = HALF[kind] ?? (it.r + 0.25); if (it.gone || it.cleared || !(kind in HALF || SPOT.has(kind) || ['hole', 'thin', 'side', 'ball', 'roll'].includes(kind) || kind === 'pend' || (kind === 'fall' && it.state === 'down') || (kind === 'bolt' && it.state === 'burn'))) continue;
       const d = it.s - p.s, was = it.d; it.d = d; if (Math.abs(d) > 5 || was === undefined || was - d > 2 || was < d) { it.how = null; continue; }
       if (was > 0 && d <= 0 && (it.u === undefined ? p.u > (it.u0 ?? -C.WIDE) && p.u < (it.u1 ?? C.WIDE) : Math.abs(it.u - p.u) < it.r)) it.how = air ? 'jump' : p.duck && (kind === 'branch' || kind === 'flame') ? 'slide' : null;
       if (!it.how) continue;
@@ -163,6 +163,26 @@ export class Race {
     // air
     if (p.swim && (p.deep || 0) > 0.7) { p.air = Math.max(0, (p.air ?? 100) - (p.kind === 'otter' ? 6 : 10) * dt); if (!p.air && !busy) { p.air = 100; this.loseLife('You ran out of air. Come up with {jump} in time', true); } } else p.air = Math.min(100, (p.air ?? 100) + 55 * dt);
   }
+  // After the summit: logs on ropes and whirlwinds sweep over the path, fire hoops move, and lightning aims at you.
+  sweeps(dt) {
+    const p = this.player, off = p.stun > 0 || p.done || p.ride || p.tunnel || p.swing, quiet = off || this.busy() || this.missions.some(m => m.state === 'on');
+    for (const it of this.items) {
+      if (it.gone) continue; if (it.sway) { it.gate = C.gateAt(it, this.time); continue; }
+      if (C.SWEEP[it.type]) {
+        const was = it.u; it.u = C.sweepU(it, this.time); it.s = C.sweepS(it, this.time); it.dir = Math.sign(it.u - was); if (it.type === 'pend') { it.h = C.SWEEP.pend.rope * (1 - Math.cos(Math.asin(it.u / C.SWEEP.pend.rope))); if (was * it.u < 0 && Math.abs(it.s - p.s) < 32) this.emit('whoosh', it); }
+        for (const r of this.rivals) if (this.here(r) && r.slow <= 0 && !r.down && !r.tunnel && !r.swing && this.touches(r, it)) { r.slow = 0.8; r.vu = it.dir * 5; if (it.type === 'twist') { r.vy = 7; r.grounded = false; } }
+      } else if (it.type === 'bolt') {
+        const d = it.s - p.s; if (it.state === 'up') { if (!quiet && d > 9 && d < Math.max(p.vs, 9) * (this.mode.warn + 0.7) + 5) { it.state = 'warn'; it.t = 0; it.u = Math.max(-7, Math.min(7, p.u)); this.emit('bolt', it); } continue; }
+        it.t += dt; if (it.state === 'warn' && it.t > this.mode.warn) { it.state = 'burn'; it.t = 0; this.emit('strike', it); } else if (it.state === 'burn' && it.t > 5) it.gone = true;
+      } else continue;
+      if (!off && p.safe <= 0 && this.touches(p, it)) this.bash(it);
+    }
+  }
+  bash(it) { // hit by one of them: you are thrown aside or up, and run on
+    const p = this.player; if (p.shield) { p.shield = false; p.safe = 1.5; this.emit('shield', it); return; }
+    p.safe = 1.3; p.slide = 0; if (it.type === 'twist') { p.vy = 10.5; p.grounded = p.leapt = false; p.on = null; p.vs *= 0.4; } else { p.vs *= 0.4; if (it.type === 'pend') p.vu = it.dir * 9; }
+    this.emit('bash', { it, cost: COST }); this.lose(COST);
+  }
   // Fountains burst out of the ground in turn: still, then bubbling as a warning, then a jet of water. Thin ice cracks under you and breaks.
   springs(dt) {
     const p = this.player, off = p.stun > 0 || p.done || p.ride || p.tunnel || p.swing;
@@ -203,7 +223,7 @@ export class Race {
     } else { const s = p.s, u = p.u; press = P.moves(this, input, press, dt); this.move(p, input, press, dt); if (this.trials.length && !p.done) P.play(this, input, press, dt, s, u); if (!p.done) { this.playerTouches(dt); if (!p.stun && !p.ride && !p.tunnel && !p.swing) this.clears(); this.explore(); } }
     if (p.s >= this.end_ && p.part < this.ends.length - 1 && !p.stun) this.onward(p);
     for (const r of this.rivals) if (!r.done) this.rival(r, dt);
-    this.drops(dt); this.dangers(dt); this.springs(dt); this.lives(); if (this.over) return;
+    this.drops(dt); this.dangers(dt); this.springs(dt); this.sweeps(dt); this.lives(); if (this.over) return;
     this.apart(dt); this.kicks(dt, press, input); this.runMissions(dt); this.feel(dt);
     for (const a of this.all) if (!a.done && a.part === this.ends.length - 1 && a.s >= C.LENGTH) { a.done = this.time; this.finished.push(a.id); this.emit('finish', a); }
     if (this.practice) { if (p.done) { this.over = { place: 1, time: p.done }; this.emit('over', this.over); } }
@@ -383,6 +403,9 @@ export class Race {
     const g = C.ground(it.s, a.u), y = a.y - g;
     if (it.type === 'side') return Math.hypot(a.s - it.s, a.u - it.u) < it.r + 0.35 && y < 1;
     if (it.type === 'cave' || it.type === 'roll' || it.type === 'raft' || it.type === 'geyser' || it.type === 'thin') return false;
+    if (it.type === 'pend') { const c = C.ground(it.s, it.u) + 1.25 + (it.h || 0) - a.y; return Math.hypot(a.s - it.s, a.u - it.u) < it.r + 0.25 && c > -1.1 && c < 2.2; }
+    if (it.type === 'twist') return Math.hypot(a.s - it.s, a.u - it.u) < it.r + 0.2 && y < 6;
+    if (it.type === 'bolt') return it.state === 'burn' && Math.hypot(a.s - it.s, a.u - it.u) < it.r && y < 0.9;
     if (it.type === 'ring') return Math.abs(a.s - it.s) < 0.5 && Math.abs(a.u) < C.WIDE && !(Math.abs(a.u - it.gate) < C.HOOP - 0.3 && y < 3.9);
     if (it.type === 'flame') return Math.abs(a.s - it.s) < 0.5 && Math.abs(a.u) < C.WIDE && !a.duck;
     if (HOP.has(it.type) && a.kind === 'giraffe') return false; // long legs step over what lies low
@@ -398,7 +421,7 @@ export class Race {
     if (p.ride) return;
     if (p.tunnel || p.swing) { for (const it of this.items) if (it.type === 'leaf' && !it.gone && Math.abs(it.s - p.s) < 1.2 && Math.abs(it.u - p.u) < 2) this.take(it); return; }
     for (const it of this.items) {
-      if (it.gone || Math.abs(it.s - p.s) > 4 || ['mud', 'geyser', 'thin'].includes(it.type)) continue;
+      if (it.gone || Math.abs(it.s - p.s) > 4 || ['mud', 'geyser', 'thin', 'pend', 'twist', 'bolt'].includes(it.type)) continue;
       if (it.type === 'food' || it.type === 'leaf') { if (Math.hypot(it.s - p.s, it.u - p.u) < p.eat && Math.abs(C.baseY(it) - p.y) < (p.eat > 2 ? 3 : 1.8)) this.take(it); }
       else if (it.type === 'fall') { if (this.touches(p, it)) this.knock(it); }
       else if (it.type === 'side') { const on = this.touches(p, it); if (on && !it.on && p.safe <= 0) { const cost = this.practice ? Math.min(SIDE, this.points) : SIDE; p.vs *= 0.85; p.safe = 0.35; this.emit('side', { it, cost }); if (cost) this.lose(cost); } it.on = on; } // each new touch costs again
@@ -468,7 +491,7 @@ export class Race {
       if (r.s > 476 && r.s < 484 && gap > 0 && gap < 60 && (A.wait = (A.wait || 0) + dt) < 6) speed = 1.5; // waits past the bridge
       else if (gap > 25 && gap < 90) speed = 8.3; else if (gap < -10) speed = 10.4;
       if (this.rivals.length > 1 && this.rivals.filter(o => o !== r && this.far(o) < this.far(r)).length < 1) speed = Math.max(speed, 11.4);
-    } else if (this.gap(r) > 28 && !quiet) speed *= this.mode.wait * (this.gap(r) > 90 ? 0.88 : 1); // round 1: rivals wait a little
+    } else if (this.gap(r) > (this.level.near ?? 28) && !quiet) speed *= this.mode.wait * (this.gap(r) > 90 ? 0.88 : 1); // round 1: rivals wait a little
     speed *= pace * this.rise(r);
     if (r.wind > 0) speed = Math.max(2, Math.min(12, p.vs + (p.s - r.s) * 0.8)); // stays beside you to kick
     r.top = near(r.top || speed, speed, (r.wind > 0 ? 40 : 6) * dt);
@@ -486,14 +509,14 @@ export class Race {
     if (r.s > 664 && r.s < 692) u = A.vine;
     if (A.high && r.s > 848 && r.s < 963) u = 6;
     if (r.swim && this.items.some(i => i.type === 'raft' && i.s - r.s < 6 && i.s - r.s > -1.1)) c.duck = true;
-    const gate = this.items.find(i => (i.type === 'ring' || i.type === 'cave') && i.s + (i.len || 0) > r.s && i.s - r.s < 26); if (gate) u = gate.gate;
+    const gate = this.items.find(i => (i.type === 'ring' || i.type === 'cave') && i.s + (i.len || 0) > r.s && i.s - r.s < 26); if (gate) u = C.gateAt(gate, this.time + Math.max(0, gate.s - r.s) / Math.max(r.vs, 5));
     const fixed = (!!gate && gate.s - r.s < 16.5) || (r.s > 436 && r.s < 474) || (r.s > 664 && r.s < 714) || (A.high && r.s > 848 && r.s < 963) || (A.tunnel && r.s > 498 && r.s < C.TUNNEL.a);
     const beside = this.trials.find(t => t.part === r.part && t.wide < 6 && r.s > t.s - 14 && r.s < t.s + t.len + 2); if (beside && !fixed) u = C.limits(r.s)[0] > -7 || r.u > 0 ? 7.7 : -7.7; // past somebody's challenge
     let dodge = 0;
     for (const it of this.items) {
       const d = it.s - r.s;
       if (it.gone || d < -1 || d > 11) continue;
-      if ((SPOT.has(it.type) || it.type === 'hole' || it.type === 'geyser' || (it.type === 'fall' && it.state !== 'up')) && !fixed && Math.abs(it.u - r.u) < (it.type === 'hole' ? 2.6 : 2) && d > -0.6) {
+      if ((SPOT.has(it.type) || it.type === 'hole' || it.type === 'geyser' || (['fall', 'bolt'].includes(it.type) && it.state !== 'up')) && !fixed && Math.abs(it.u - r.u) < (it.type === 'hole' ? 2.6 : 2) && d > -0.6) {
         const wide = it.type === 'geyser' ? 9 : it.r + 0.25, hop = r.vs * 1.7 * r.jump / G; // they jump too, if the leap is long enough and nothing stands where they land
         if (it.type !== 'geyser' && hop > wide * 2 + 1.2 && !r.swim && !this.items.some(o => o !== it && !o.gone && (SPOT.has(o.type) || o.type === 'hole' || C.CROSS.includes(o.type)) && o.s - it.s > wide && o.s - it.s < hop + 1 && (o.u === undefined || Math.abs(o.u - r.u) < 2.2))) { if (d > wide && d < wide + Math.max(1, r.vs * 0.14)) c.press.jump = true; continue; }
         dodge = it.u > 6.5 ? -1 : it.u < -6.5 ? 1 : r.u < it.u ? -1 : 1;
@@ -582,7 +605,7 @@ export function autopilot(race, opt = {}) {
   if (p.s > 664 && p.s < 712) u = 0;
   if (opt.tunnel && p.s > 498 && p.s < 529) { u = p.s < 514 ? 9 : 15; i.sprint = false; }
   if (opt.high && p.s > 848 && p.s < 963) u = 6;
-  const gate = race.items.find(i => (i.type === 'ring' || i.type === 'cave') && i.s + (i.len || 0) > p.s && i.s - p.s < 34); if (gate) u = gate.gate;
+  const gate = race.items.find(i => (i.type === 'ring' || i.type === 'cave') && i.s + (i.len || 0) > p.s && i.s - p.s < 34); if (gate) u = C.gateAt(gate, race.time + Math.max(0, gate.s - p.s) / Math.max(p.vs, 5));
   const fixed = (!!gate && gate.s - p.s < 16.5) || (p.s > 436 && p.s < 475);
   for (const it of race.items) {
     const d = it.s - p.s; if (it.gone || d < -1 || d > 13) continue;
@@ -594,8 +617,8 @@ export function autopilot(race, opt = {}) {
   const ball = race.items.find(o => o.type === 'roll' && o.state === 'roll' && !o.gone && o.s > p.s - 1 && o.s - p.s < 24 && Math.abs(o.u - p.u) < 2.4); if (ball && !fixed) { u = ball.u > 3 ? ball.u - 4 : ball.u < -3 ? ball.u + 4 : p.u < ball.u ? ball.u - 4 : ball.u + 4; } else
   if (!fixed) { // steer for the clearest lane near the wanted one
     const pan = race.items.find(o => o.type === 'thin' && o.s + o.r > p.s && o.s - o.r - p.s < 16), quick = !!pan && opt.sprint !== false && p.energy > 24 && !p.tired; if (quick) i.sprint = opt.fast ? 2 : true; // thin ice holds whoever is fast enough
-    const spots = race.items.filter(o => !o.gone && !(quick && o === pan) && (SPOT.has(o.type) || ['hole', 'geyser', 'thin'].includes(o.type) || (o.type === 'fall' && o.state !== 'up')) && o.s > p.s - 1 && o.s - (o.type === 'thin' ? o.r : 0) < p.s + 13), wanted = u; let best = 1e9;
-    if (spots.length) for (let x = -8.5; x <= 8.5; x += 0.5) { let cost = Math.abs(x - wanted) * 0.2 + Math.abs(x - p.u) * 0.5; for (const o of spots) { const t = Math.max(0, o.s - p.s - 1.2) / Math.max(p.vs, 4), at = p.u + Math.sign(x - p.u) * Math.min(Math.abs(x - p.u), t * 6); const wide = ['hole', 'geyser', 'thin'].includes(o.type) ? o.r - 0.9 : 0; if (Math.abs(at - o.u) < 1.6 + wide) cost += 30; else if (Math.abs(at - o.u) < 2 + wide) cost += 3; } if (cost < best) { best = cost; u = x; } }
+    const ahead = o => ({ ...o, u: C.sweepU(o, race.time + Math.max(0, o.s - p.s) / Math.max(p.vs, 4)), r: o.r + 1.5 }), spots = race.items.filter(o => !o.gone && !(quick && o === pan) && (C.SWEEP[o.type] || o.type === 'bolt' && o.state !== 'up' || SPOT.has(o.type) || ['hole', 'geyser', 'thin'].includes(o.type) || (o.type === 'fall' && o.state !== 'up')) && o.s > p.s - 1 && o.s - (o.type === 'thin' ? o.r : 0) < p.s + (C.SWEEP[o.type] ? 17 : 13)).map(o => C.SWEEP[o.type] ? ahead(o) : o), wanted = u; let best = 1e9;
+    if (spots.length) for (let x = -8.5; x <= 8.5; x += 0.5) { let cost = Math.abs(x - wanted) * 0.2 + Math.abs(x - p.u) * 0.5; for (const o of spots) { const t = Math.max(0, o.s - p.s - 1.2) / Math.max(p.vs, 4), at = p.u + Math.sign(x - p.u) * Math.min(Math.abs(x - p.u), t * 6); const wide = ['hole', 'geyser', 'thin', 'bolt', 'pend', 'twist'].includes(o.type) ? o.r - 0.9 : 0; if (Math.abs(at - o.u) < 1.6 + wide) cost += 30; else if (Math.abs(at - o.u) < 2 + wide) cost += 3; } if (cost < best) { best = cost; u = x; } }
   }
   const lead = race.trials?.length ? P.guide(race, i, press, opt.trials) : null; if (lead !== null && lead !== undefined) u = lead;
   const b = race.rivals[0];

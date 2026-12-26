@@ -56,6 +56,8 @@ SummitRun.plain = true                         // no violet challenges in the ne
 | `game/js/sound.js` | All sounds except the voice, made in the browser. There are no sound files for them | no |
 | `game/js/i18n.js`, `lang/fr.js`, `lang/ar.js` | The language in use, and the French and Egyptian Arabic texts | no |
 | `game/js/lines.js` | The spoken messages (`CALLS`) and the cheers for each moment (`CHEERS`) | no |
+| `game/js/names.js` | How a typed name is written for the voice of the device | no |
+| `game/js/mine.js` | The player's own recordings: microphone, clean-up, and keeping them in the browser | no |
 | `game/js/voice.js`, `game/voice` | Plays the recordings of the spoken lines, one file for each language | no |
 | `game/js/story.js` | Story scenes, and Tumo's tips after a lost race | yes |
 | `game/vendor` | Three.js 0.188, made smaller with esbuild (`esbuild three.core.js --minify`), nothing else changed | |
@@ -312,6 +314,10 @@ The rules (`race.js`, `powers.js`, `course.js`, `levels.js`) stay English. `main
 3. To have it spoken, add it to `CALLS` or to a moment of `CHEERS` in `lines.js`, and record it: English and French with `tools/voices.py`, Arabic with `tools/voices_ar.py`. The top of each file says how. The Arabic voice reads `tools/arabic.txt`, where every line is written with tashkeel, the way it sounds in Cairo. Write normal words: يَابْنِي, not stretched spellings. Record it again when the words change.
 
 `volume.voice` is the level of the narration and `volume.speed` its speed, 0.7 to 1.5. `stretch` in `voice.js` changes the speed without changing the pitch. `speak(line)` says a line, `cheer('fast')` picks one of a moment. Cheers never cut off another message and are never shown as text. A line without a recording is read by the voice of the device, if it has one for the language.
+
+The name of the rider is never recorded by the tools, because a player can type anything. `cheerLine` adds the line `{ id: 'name', name }` to every second cheer, and the voice of the device reads it: an English voice for Latin letters, an Arabic one for Arabic letters. Without an Arabic voice, `inLatin` (`names.js`) writes the name in Latin letters for the English one. Only voices that work on the device (`localService`) get a name, so it is not sent to a server.
+
+A recording of the player (`mine.js`) comes before the recording of the game. `OWN` in `lines.js` lists the cheers that can be recorded. The recording of the name belongs to the name that was typed when it was made. The page needs the `microphone` capability on claude.ai; without it, the player can choose a sound file.
 
 ### Add a language
 

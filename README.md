@@ -116,6 +116,10 @@ Choose English, عربي (Egyptian Arabic) or Français at the top of the start 
 
 A voice says the race messages, the story, and cheers you on: when you sprint, pass a rival, come near a hole or an edge, win or lose. Settings, Sound has two sliders for this narration: its level and its speed.
 
+If your rider has a name, every second cheer calls it: "Good! Hussein!", "أيوه يا معلم! حسين!". Type any name, in Latin or Arabic letters. The voice of your device reads it.
+
+You can also use your own voice. On the Rider screen or in Settings, Sound, choose "Record with your voice" and record the name and ten cheers, in English, Arabic and French. The game then plays your recordings. They stay in your browser and are never sent. Where the microphone is not available, you can choose a sound file.
+
 ### More
 
 - Ten levels, each on easy, mid and hard. Rivals get faster with every level and every difficulty.

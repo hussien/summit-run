@@ -12,7 +12,7 @@ export const CHEERS = {
   care: ['Take care, bro!', 'Watch out ahead!', 'Eyes open, boss!', 'Easy now, danger ahead!', 'Take care, my boy!'],
   edge: ["Don't you fall, boss!", 'Mind the hole, bro!', 'Careful, look where you step!', 'Careful not to fall!'],
   cliff: ['Get away from the edge, bro!', 'You are too close to the edge!'],
-  clean: ['Fantastic!', 'Very nice, keep going!', 'What a jump, champion!', 'Beautiful!', 'You are a pro!', 'Smooth as butter!', 'Yes, boss!', 'Exactly right!'],
+  clean: ['Good!', 'Fantastic!', 'Very nice, keep going!', 'What a jump, champion!', 'Beautiful!', 'You are a pro!', 'Smooth as butter!', 'Yes, boss!', 'Exactly right!'],
   streak: ['Unbelievable, nobody can stop you!', 'You are on fire, champion!'],
   ahead: ['You passed him, well played!', 'Bye bye, see you at the finish!', 'One less in front of you!'],
   behind: ['He passed you! Catch him!', 'Are you going to let him go?', 'Come on, get your place back!'],
@@ -26,3 +26,5 @@ export const CHEERS = {
   lost: ['You lost, boss!', 'Hard luck, bro. Try again!', 'Next time you will get them!'],
   won: ['You are the king of the mountain!', 'What a race, champion!', 'Bravo, you did it!'],
 };
+// The cheers that a player can record in their own voice, in each language.
+export const OWN = ['Good!', 'Fantastic!', 'Yes, boss!', "Let's go fast!", 'Take care, bro!', "Don't you fall, boss!", 'You passed him, well played!', 'Never mind, get up!', 'You are almost there!', 'Bravo, you did it!'];

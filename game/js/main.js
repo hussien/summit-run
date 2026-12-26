@@ -14,8 +14,8 @@ import { makeChart } from './chart.js';
 import { makeStory, scenes, tip } from './story.js';
 import { makeRider, paintFace, SKINS, HAIRS } from './rider.js';
 import { readPhoto, guess, cartoon } from './cartoon.js';
-import { T, L, raw, low, low1, LANGS, language, rtl, setLanguage, readPage, writePage, misses } from './i18n.js';
-import { makeVoice, SPEEDS } from './voice.js'; import { CALLS, CHEERS } from './lines.js';
+import { T, L, raw, low, low1, LANGS, BOOKS, language, rtl, setLanguage, readPage, writePage, misses } from './i18n.js';
+import { makeVoice, SPEEDS } from './voice.js'; import { CALLS, CHEERS, OWN } from './lines.js'; import { makeMine } from './mine.js';
 
 const $ = id => document.getElementById(id), V = () => new THREE.Vector3();
 const canvas = $('view'), renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
@@ -68,13 +68,18 @@ if (new Set(Object.values(bind)).size < ACTIONS.length) Object.assign(bind, FIRS
 const keepOwn = () => { preset = 'custom'; own = { keys: { ...bind }, mouse: { ...mice } }; }; if (preset === 'custom') keepOwn();
 function usePreset(n) { preset = n; if (n === 'custom') { if (own) { Object.assign(bind, own.keys); Object.assign(mice, own.mouse); } keepOwn(); } else { Object.assign(bind, FIRST); Object.assign(mice, PRESETS[n][1]); } }
 const volume = { on: true, all: 0.8, back: 0.7, fx: 0.8, voice: 0.9, speed: 1, ...saved.volume }, best = saved.best || {}, seen = saved.seen || {}, times = saved.runs || {}; let lv = LEVELS[saved.level] ? saved.level : 0, hard = MODES[saved.hard] ? saved.hard : 'mid', left = null; // left: who is still in the race after earlier levels
-const sound = makeSound(volume), voice = makeVoice(volume, sound), sceneLook = () => race.level.look || look;
+const sound = makeSound(volume), mine = makeMine(), voice = makeVoice(volume, sound, mine), sceneLook = () => race.level.look || look;
 // ---- the language: the one chosen before, or the language of the browser where the game has it
 readPage(document.body); let chosenLang = Object.hasOwn(LANGS, saved.lang) ? saved.lang : null; setLanguage(chosenLang || [...(navigator.languages || [])].map(l => l.slice(0, 2)).find(l => Object.hasOwn(LANGS, l)) || 'en'); const pageLang = () => { Object.assign(document.documentElement, { lang: language() === 'ar' ? 'ar-EG' : language(), dir: LANGS[language()].dir }); document.title = T('Summit Run'); writePage(); for (const b of document.querySelectorAll('[data-lang]')) b.setAttribute('aria-pressed', b.dataset.lang === language()); }; pageLang();
 // Say lines aloud. A line is a text from lines.js, or [id, the text in the language in use] where the text has a number or a name in it.
-const speak = (lines, important) => voice.say([].concat(lines || []).map(l => typeof l === 'string' ? { id: l, text: T(l) } : l), important), line = (id, text) => ({ id, text });
+const speak = (lines, important) => voice.say([lines || []].flat(3).map(l => typeof l === 'string' ? { id: l, text: T(l) } : l), important), line = (id, text) => ({ id, text });
 // Cheers: short words of a friend, for many moments. They never cut off a message, and leave some seconds of rest between them.
-const cheers = { last: {}, at: {}, any: -99, place: 0, run: 0, still: 0 }; function cheerLine(moment) { const all = CHEERS[moment], k = all.filter(c => c !== cheers.last[moment]), c = k[Math.floor(Math.random() * k.length)]; cheers.last[moment] = c; cheers.at[moment] = cheers.any = clock; return c; }
+const cheers = { last: {}, at: {}, any: -99, place: 0, run: 0, still: 0 }; // Every second cheer calls the rider by name: with the player's own recording of it, or else with the voice of the device.
+const riderName = () => { const name = kid.name.trim(); return kid.kind !== 'none' && (mine.get('name')?.name === name || voice.canRead(name)) ? { id: 'name', name } : null; };
+function cheerLine(moment) {
+  const all = CHEERS[moment], taped = all.filter(c => mine.has(`${language()}/${c}`)), from = taped.length && Math.random() < 0.7 ? taped : all, k = from.filter(c => c !== cheers.last[moment]), c = (k.length ? k : from)[Math.floor(Math.random() * (k.length || from.length))];
+  cheers.last[moment] = c; cheers.at[moment] = cheers.any = clock; const name = riderName(); return name && (cheers.named = !cheers.named) ? [c, name] : c;
+}
 function cheer(moment, rest = 12, gap = 4.5) { if (state !== 'run' || voice.busy || clock - cheers.any < gap || clock - (cheers.at[moment] ?? -99) < rest) return false; speak(cheerLine(moment)); return true; }
 function cheerOn(dt) { // looks at the race and finds something to say
   const p = race.player; if (p.done || p.stun > 0 || race.trial) return; const near = race.items.some(i => i.type === 'hole' && !i.gone && i.s - p.s > 5 && i.s - p.s < 20 && Math.abs(i.u - p.u) < i.r + 1.2), edge = C.scene === 'cliffs' && p.s > 40 && p.s < 1000 && p.u < -8.3 && p.u > -14 && p.grounded;
@@ -151,6 +156,7 @@ addEventListener('keydown', e => {
   const c = letter(e), k = KEYS[c];
   if (k === 'shot') { e.preventDefault(); if (!e.repeat) screenshot(); return; }
   if (k === 'mute' && state !== 'settings') { if (!e.repeat) { muting(); note(T(volume.on ? 'Sound on' : 'Sound off'), 1.2); } return; }
+  if (!$('mine').hidden) { if (e.code === 'Escape') closeMine(); return; }
   if (state === 'settings') { if (e.code === 'Escape') closeSettings(); return; }
   if (state === 'choose' && !$('rider').hidden) { if (e.code === 'Escape') closeRider(); return; }
   if (state === 'story') { if (e.code === 'Escape') story.skip(); else if (k === 'full') { if (!e.repeat) fullscreen(); } else if (['Enter', 'Space', 'ArrowRight'].includes(e.code) || k === 'jump') { e.preventDefault(); if (!e.repeat) story.next(); } return; }
@@ -293,7 +299,7 @@ $('loadfile').onclick = () => $('savepick').click();
 $('savepick').onchange = async e => { const f = e.target.files[0]; e.target.value = ''; if (!f) return; try { if (f.size > 1e6) throw 'This is not a Summit Run save file. Nothing was changed.'; const d = readSave(await f.text()); useSave(d); const n = Object.values(best).reduce((a, m) => a + Object.keys(m).length, 0); $('setnote').textContent = (n === 1 ? L`Loaded. 1 level won.` : L`Loaded. ${n} levels won.`) + forgets(); } catch (x) { $('setnote').textContent = T(typeof x === 'string' ? x : 'This file could not be read. Nothing was changed.'); } };
 
 // ---- screens
-function show(name) { for (const s of ['choose', 'rider', 'pause', 'done', 'settings', 'chart', 'story']) $(s).hidden = s !== name; document.body.classList.toggle('playing', !name); sound.hold(name === 'pause' || name === 'chart'); if (name) $(name).querySelector('.main')?.focus({ preventScroll: true }); }
+function show(name) { mine.stop(); for (const s of ['choose', 'rider', 'mine', 'pause', 'done', 'settings', 'chart', 'story']) $(s).hidden = s !== name; document.body.classList.toggle('playing', !name); sound.hold(name === 'pause' || name === 'chart'); if (name) $(name).querySelector('.main')?.focus({ preventScroll: true }); }
 function pause() { voice.stop(); state = 'pause'; drop(); show('pause'); $('ptime').textContent = time(race.time); }
 // ---- the course map. The race waits while it is open.
 const chart = makeChart($('land')); let mapOpen = false, mapFrom = 'run';
@@ -351,10 +357,39 @@ function useRider(keepIt = true) {
   mount(true); for (const k of ['none', 'boy', 'girl']) $('kid-' + k).setAttribute('aria-pressed', kid.kind === k); for (const [id, l, k] of [['skins', SKINS, 'skin'], ['hairs', HAIRS, 'hair']]) [...$(id).children].forEach((b, i) => { b.setAttribute('aria-pressed', kid[k] === l[i]); b.setAttribute('aria-label', k === 'skin' ? L`Skin colour ${i + 1}` : L`Hair colour ${i + 1}`); });
   $('kidmore').hidden = kid.kind === 'none'; $('skinrow').hidden = !!facePic; $('unphoto').hidden = !facePic; $('crop').hidden = !photo; $('ride').textContent = kid.kind === 'none' ? T('Add a rider') : L`Rider: ${raw(kid.name.trim() || T(kid.kind === 'boy' ? 'boy' : 'girl'))}`; if (keepIt) store();
 }
-function openRider() { show('rider'); useRider(false); }
+function openRider() { $('namenote').textContent = ''; show('rider'); useRider(false); }
 function closeRider() { if (photo) $('photonote').textContent = ''; photo = view = null; useRider(); show('choose'); }
 $('ride').onclick = openRider; $('riderdone').onclick = closeRider; for (const k of ['none', 'boy', 'girl']) $('kid-' + k).onclick = () => { kid.kind = k; useRider(); };
 $('kidname').value = kid.name; $('kidname').oninput = e => { kid.name = e.target.value; useRider(); }; $('kidname').onkeydown = e => { if (e.key === 'Enter') e.target.blur(); };
+$('sayname').onclick = () => { const n = riderName(); $('namenote').textContent = !kid.name.trim() && !n ? T('Type a name first.') : n ? '' : T('This device has no voice that can read the name. Record it with your own voice.'); if (n) { sound.wake(); speak(["Let's go fast!", n], true); } };
+// The player's own recordings: the name of the rider, and the cheers of OWN in each language.
+let mineFrom = 'rider', mineLang = 'en', taking = null; // taking: the key that is being recorded
+function openMine() { mineFrom = $('rider').hidden ? 'settings' : 'rider'; mineLang = language(); $('minenote').textContent = ''; $('minepick').hidden = true; show('mine'); takes(); mine.ready.then(takes); }
+function closeMine() { voice.stop(); show(mineFrom); if (mineFrom === 'rider') useRider(false); }
+function takeRow(key, text, lang) {
+  const row = document.createElement('div'), label = document.createElement('span'), clip = mine.get(key), kept = clip && (key !== 'name' || clip.name === kid.name.trim()); row.className = 'take'; label.textContent = text; label.dir = 'auto'; if (lang) label.lang = lang; row.append(label);
+  const add = (name, f, off) => { const b = document.createElement('button'); b.textContent = T(name); b.setAttribute('aria-label', `${T(name)}: ${text}`); b.onclick = f; b.disabled = !!off; row.append(b); return b; };
+  const r = add(taking === key ? 'Stop' : 'Record', () => taking === key ? mine.stop() : take(key), taking && taking !== key); r.dataset.take = key; if (taking === key) r.className = 'live';
+  if (kept) { add('Listen', () => { voice.stop(); sound.wake(); voice.play(mine.get(key)); }, taking); add('Delete', async () => { voice.stop(); await mine.drop(key); $('minenote').textContent = T('Deleted'); takes(); }, taking); } return row;
+}
+function takes() {
+  const name = kid.name.trim(); $('takename').replaceChildren(...(kid.kind === 'none' ? [] : [takeRow('name', name || T('Name of your rider'))])); $('takes').replaceChildren(...OWN.map(l => takeRow(`${mineLang}/${l}`, mineLang === 'en' ? l : BOOKS[mineLang][l], mineLang)));
+  for (const b of document.querySelectorAll('[data-mine]')) { b.setAttribute('aria-pressed', b.dataset.mine === mineLang); b.disabled = !!taking; }
+}
+async function keepClip(key, blob) { // blob: what the microphone or a file gave
+  let clip = null; try { clip = await mine.read(blob); } catch { $('minenote').textContent = T('This file cannot be played. Choose another one.'); return; }
+  if (!clip) { $('minenote').textContent = T('No voice was heard. Try again, closer to the microphone.'); return; }
+  if (key === 'name') clip.name = kid.name.trim(); await mine.put(key, clip); $('minenote').textContent = T(mine.kept ? 'Saved' : 'Saved until you close the game. This browser keeps no recordings.'); sound.wake(); voice.play(clip);
+}
+let wanted = null; // wanted: the key that a chosen file is for
+async function take(key) {
+  voice.stop(); taking = wanted = key; $('minenote').textContent = ''; $('minepick').hidden = true; takes(); sound.hold(true); let blob = null;
+  try { blob = await mine.record(() => { $('minenote').textContent = T('Speak now, then press Stop.'); }); }
+  catch (e) { $('minenote').textContent = T(/^NotAllowed/.test(e?.name) ? 'The microphone is not allowed here. If you have just allowed it, press Record again. Or choose a sound file.' : 'No microphone was found. You can choose a sound file.'); $('minepick').hidden = false; }
+  sound.hold(false); taking = null; if (blob && !$('mine').hidden) await keepClip(key, blob); takes(); if (!$('mine').hidden) document.querySelector(`[data-take="${CSS.escape(key)}"]`)?.focus({ preventScroll: true });
+}
+for (const b of document.querySelectorAll('.tomine')) b.onclick = openMine; $('minedone').onclick = closeMine; for (const b of document.querySelectorAll('[data-mine]')) b.onclick = () => { mineLang = b.dataset.mine; $('minenote').textContent = ''; $('minepick').hidden = true; takes(); };
+$('minepick').onclick = () => $('minefile').click(); $('minefile').onchange = async e => { const f = e.target.files[0]; e.target.value = ''; if (f && wanted) { await keepClip(wanted, f); takes(); } };
 $('pickphoto').onclick = () => $('photofile').click(); $('takephoto').onclick = () => $('photocam').click();
 for (const id of ['photofile', 'photocam']) $(id).onchange = async e => { const f = e.target.files[0]; e.target.value = ''; if (!f) return; $('photonote').textContent = T('Drawing the face'); try { photo = await readPhoto(f); } catch { photo = null; $('photonote').textContent = T('This picture could not be opened. Try a JPG or PNG photo.'); $('crop').hidden = true; return; } view = guess(photo); $('photonote').textContent = T('Drag and zoom until the face fills the oval.'); redraw(); $('crop').scrollIntoView({ block: 'end' }); };
 $('unphoto').onclick = () => { photo = view = facePic = null; kid.face = kid.tone = ''; $('photonote').textContent = T('The photo and its cartoon face are removed.'); useRider(); };
@@ -593,7 +628,7 @@ scene.traverse(o => { if (o.isLight) o.layers.enable(31); }); camera.layers.set(
 useKeys(); useLook(look); pick('rusk'); useLevel(lv); world.storm = () => sound.thunder(); size(); if (touch) useTouch(); useRider(false); allWords(); show('choose'); $('load').remove(); requestAnimationFrame(frame);
 
 // For the automatic tests: step the game by hand instead of in real time.
-window.SummitRun = { auto: autopilot, stage, lay, get race() { return race; }, get state() { return state; }, get zoom() { return zoom; }, get sprint() { return sprintOn; }, set sprint(on) { setSprint(+on); }, chart, story, tell, begin, seen, get heat() { return heat; }, get edge() { return edges.material.uniforms.k.value; }, get warm() { return pet.warm.value; }, get mapOpen() { return mapOpen; }, get touch() { return touch; }, held, kid, times, saveText, readSave, snapshot, set files(f) { files = f; },  get pet() { return pet; }, get view() { return view; }, get photo() { return photo; }, useRider, camera, renderer, scene, get world() { return world; }, autopilot, C, toPart(n) { for (const a of race.all) a.part = n; race.enter(n); heard('part', n); }, stop() { manual = true; }, go() { manual = false; last = performance.now(); requestAnimationFrame(frame); }, step(n = 1) { for (let i = 0; i < n; i++) tick(1 / 60); }, draw, start: (id, seed, how = 'practice', level = 0, diff = 'mid') => start(id, seed, how, level, diff), pick, useLevel, sound, volume, best, LEVELS, bubbles, crowd, useLook, bind, voice, useLanguage, misses, get language() { return language(); },
+window.SummitRun = { auto: autopilot, cheerLine, mine, riderName, stage, lay, get race() { return race; }, get state() { return state; }, get zoom() { return zoom; }, get sprint() { return sprintOn; }, set sprint(on) { setSprint(+on); }, chart, story, tell, begin, seen, get heat() { return heat; }, get edge() { return edges.material.uniforms.k.value; }, get warm() { return pet.warm.value; }, get mapOpen() { return mapOpen; }, get touch() { return touch; }, held, kid, times, saveText, readSave, snapshot, set files(f) { files = f; },  get pet() { return pet; }, get view() { return view; }, get photo() { return photo; }, useRider, camera, renderer, scene, get world() { return world; }, autopilot, C, toPart(n) { for (const a of race.all) a.part = n; race.enter(n); heard('part', n); }, stop() { manual = true; }, go() { manual = false; last = performance.now(); requestAnimationFrame(frame); }, step(n = 1) { for (let i = 0; i < n; i++) tick(1 / 60); }, draw, start: (id, seed, how = 'practice', level = 0, diff = 'mid') => start(id, seed, how, level, diff), pick, useLevel, sound, volume, best, LEVELS, bubbles, crowd, useLook, bind, voice, useLanguage, misses, get language() { return language(); },
   lines() { // every line the voice can say, in the language in use: tools/voices.py records them
     const all = [...CALLS, ...Object.values(CHEERS).flat()].map(l => line(l, T(l))), add = (id, text, who) => { if (!all.some(l => l.id === id)) all.push({ id, text, who }); };
     for (let n = 1; n < 10; n++) add(`lives-${n}`, lifeLeft(n)); LEVELS.forEach((l, i) => add(`level-${i + 1}`, L`Level ${i + 1}: ${l.name}`)); for (const k in MOVES) add('move-' + k, L`${MOVES[k].name}!`); for (const o of [...OUCH.map(o => o[1]), 'Ouch']) add('ouch-' + o, L`${o}!`);

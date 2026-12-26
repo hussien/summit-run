@@ -91,6 +91,8 @@ const hull = through => new THREE.ShaderMaterial({
 export const HULL = hull(false), GHOST = hull(true);
 
 export function makeAnimal(kind, opt = {}) { detail = opt.light ? 0.5 : 1; const a = build(kind, opt); detail = 1; return a; }
+// Takes a model out of the scene and out of the memory of the graphics card.
+export function letGo(m) { m.rider?.dispose(); m.rider = null; m.root.removeFromParent(); m.root.traverse(o => { if (!o.isMesh) return; o.geometry.dispose(); if (o.material !== HULL && o.material !== GHOST) o.material.dispose(); }); }
 function build(kind, { outline = false } = {}) {
   const K = KINDS[kind], root = new THREE.Group(), body = new THREE.Group(); root.add(body); body.position.y = K.leg;
   const coat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, transparent: outline }), gloss = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.25, transparent: outline }), warm = { value: 0 };

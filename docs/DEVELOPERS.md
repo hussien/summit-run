@@ -58,7 +58,7 @@ SummitRun.plain = true                         // no violet challenges in the ne
 | `game/js/lines.js` | The spoken messages (`CALLS`) and the cheers for each moment (`CHEERS`) | no |
 | `game/js/voice.js`, `game/voice` | Plays the recordings of the spoken lines, one file for each language | no |
 | `game/js/story.js` | Story scenes, and Tumo's tips after a lost race | yes |
-| `game/vendor` | Three.js 0.188, unchanged | |
+| `game/vendor` | Three.js 0.188, made smaller with esbuild (`esbuild three.core.js --minify`), nothing else changed | |
 | `tests`, `tools` | Tests, the small web server, the README pictures, the recording of the voices | |
 
 ## How it fits together
@@ -365,6 +365,12 @@ Run at most four groups at the same time. `live` measures speed, so run it alone
 - Repeated things (grass, trees, clods) are `InstancedMesh`. Far trees are flat cards.
 - Share shapes and materials. Shapes that belong to one item are freed in `setRound`, unless they are in the set `shared`.
 - Only things near the player throw a shadow.
+- **Goal: the game adds at most 300 MB to an empty Chrome while playing.** Most of it is the picture itself, about 45 bytes for each point, so `PIXELS` in `main.js` stops it at full HD. A larger screen shows it enlarged.
+- An element that covers the page takes the memory of a whole screen, even with `opacity: 0`. Hide it with `visibility: hidden` or `hidden` when it shows nothing. The red edges are drawn in WebGL for this reason (`edges` in `main.js`).
+- `shadowMap` in `world.js` makes the shadow picture with 3 bytes for each point. Three.js would take 8.
+- Use `many()` instead of `new THREE.InstancedMesh`, so that all of them share programs. `keepPrograms` keeps programs from one place to the next.
+- Animal models that a race does not need are taken out of memory with `letGo` when it starts.
+- A spoken line takes about 20 times more memory when it is ready to play. `voice.js` keeps the last 12.
 - Phones start with `setQuality(1)`: smaller shadows, less grass. `slow` in `frame` lowers it further when pictures take too long.
 
 ## Things that surprise people

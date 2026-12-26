@@ -1,7 +1,8 @@
 // Draws the animals' own challenges and what their special moves look like. The rules are in powers.js.
 import * as THREE from 'three';
 import * as C from './course.js';
-import { makeAnimal, loft } from './animals.js';
+import { many } from './world.js';
+import { makeAnimal, letGo, loft } from './animals.js';
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z), col = c => new THREE.Color(c), one = c => { const k = col(c); return () => k; }, END = '\n#include <tonemapping_fragment>\n#include <colorspace_fragment>';
 export function makeTrials(scene) {
@@ -22,7 +23,7 @@ export function makeTrials(scene) {
   function build(t) {
     const g = new THREE.Group(), o = { t, g, walls: [], mates: [], marks: [], tick: [] }, rock = col(C.S.rock), white = C.scene === 'snow' || C.scene === 'summit';
     const at = (m, s, u, y = 0, top) => { C.toWorld(s, u, (top ?? C.ground(s, u)) + y, m.position); g.add(m); return m; }, mesh = (geo, mat, sx = 1, sy = sx, sz = sx) => { const m = new THREE.Mesh(geo, mat); m.scale.set(sx, sy, sz); m.castShadow = true; m.receiveShadow = true; return m; };
-    const heap = (list, tint) => { const m = new THREE.InstancedMesh(boulder, rockM, list.length), c = col(tint), k = new THREE.Color(); list.forEach(([s, u, y, r, sy = 1], i) => { C.toWorld(s, u, C.ground(s, u) + y, P); m.setMatrixAt(i, M.compose(P, Q.setFromEuler(E.set(i * 1.7, i * 2.3, 0)), S.set(r, r * sy, r))); m.setColorAt(i, k.copy(c).offsetHSL(0, 0, ((i * 37 % 10) - 5) / 90)); }); m.castShadow = m.receiveShadow = true; m.frustumCulled = false; g.add(m); return m; };
+    const heap = (list, tint) => { const m = many(boulder, rockM, list.length), c = col(tint), k = new THREE.Color(); list.forEach(([s, u, y, r, sy = 1], i) => { C.toWorld(s, u, C.ground(s, u) + y, P); m.setMatrixAt(i, M.compose(P, Q.setFromEuler(E.set(i * 1.7, i * 2.3, 0)), S.set(r, r * sy, r))); m.setColorAt(i, k.copy(c).offsetHSL(0, 0, ((i * 37 % 10) - 5) / 90)); }); m.castShadow = m.receiveShadow = true; m.frustumCulled = false; g.add(m); return m; };
     // a block that follows the bend of the path, from the ground up to its top
     const deck = (f, tint, { floor = true, thick = 0.4, mat = coat, over = 0, wide = f.w } = {}) => {
       const n = Math.max(2, Math.ceil((f.b - f.a) / 2)), pos = [], cl = [], ix = [], c = col(tint), k = new THREE.Color(), m = 4;
@@ -45,7 +46,7 @@ export function makeTrials(scene) {
       for (const m of t.marks) { const h = at(mesh(hoopG, new THREE.MeshBasicMaterial({ color: '#ffd45c' })), m.s, m.u, 1.2); o.marks.push(h); } }
     for (const w of t.walls || []) {
       const h = new THREE.Group(); g.add(h); const list = [], add = m => { h.add(m); return m; };
-      if (w.kind === 'hedge') { for (let u = w.u0; u <= w.u1 + 0.01; u += 0.8) if (Math.abs(u - w.gap) > w.gw + 0.45) for (const y of [0.6, 1.9]) list.push([w.s + Math.sin(u * 5 + y) * 0.2, u, y, 0.72 + 0.1 * Math.sin(u * 9 + y * 4), 1.25]); const m = add(heap(list, '#fff')); list.forEach((q, i) => m.setColorAt(i, col(i % 7 === 3 ? '#a3324a' : ['#3f6a2c', '#4f7d33', '#355a28'][i % 3]))); const th = new THREE.InstancedMesh(thornG, lam('#e6d2a0'), list.length * 4); list.forEach(([s, u, y], i) => { for (let k = 0; k < 4; k++) { const a = i * 1.3 + k * 1.57, n = P.set(Math.cos(a), 0.5 * Math.sin(k * 2.1 + i), Math.sin(a)).normalize().clone(); C.toWorld(s, u, C.ground(s, u) + y, P).addScaledVector(n, 0.8); th.setMatrixAt(i * 4 + k, M.compose(P, Q.setFromUnitVectors(V(0, 1, 0), n), S.set(0.07, 0.5, 0.07))); } }); th.frustumCulled = false; add(th); for (const e of [-1, 1]) add(at(mesh(rod, lam('#e9d9a0'), 0.07, 2.6, 0.07), w.s, w.gap + e * w.gw, 1.3)); }
+      if (w.kind === 'hedge') { for (let u = w.u0; u <= w.u1 + 0.01; u += 0.8) if (Math.abs(u - w.gap) > w.gw + 0.45) for (const y of [0.6, 1.9]) list.push([w.s + Math.sin(u * 5 + y) * 0.2, u, y, 0.72 + 0.1 * Math.sin(u * 9 + y * 4), 1.25]); const m = add(heap(list, '#fff')); list.forEach((q, i) => m.setColorAt(i, col(i % 7 === 3 ? '#a3324a' : ['#3f6a2c', '#4f7d33', '#355a28'][i % 3]))); const th = many(thornG, lam('#e6d2a0'), list.length * 4); list.forEach(([s, u, y], i) => { for (let k = 0; k < 4; k++) { const a = i * 1.3 + k * 1.57, n = P.set(Math.cos(a), 0.5 * Math.sin(k * 2.1 + i), Math.sin(a)).normalize().clone(); C.toWorld(s, u, C.ground(s, u) + y, P).addScaledVector(n, 0.8); th.setMatrixAt(i * 4 + k, M.compose(P, Q.setFromUnitVectors(V(0, 1, 0), n), S.set(0.07, 0.5, 0.07))); } }); th.frustumCulled = false; add(th); for (const e of [-1, 1]) add(at(mesh(rod, lam('#e9d9a0'), 0.07, 2.6, 0.07), w.s, w.gap + e * w.gw, 1.3)); }
       if (w.kind === 'mouth') { for (let u = -5.6; u <= 5.61; u += 0.95) if (Math.abs(u - w.gap) > 2.3) for (const y of [0.4, 1.5, 2.5]) list.push([w.s + Math.sin(u * 7) * 0.2, u, y, 0.95]); add(heap(list, '#6a4f36')); }
       if (w.kind === 'rock') { for (let u = -5.4; u <= 5.41; u += 1.2) for (const y of [0.6, 1.75, 2.8]) list.push([w.s + Math.sin(u * 7 + y) * 0.25, u + (y > 1 && y < 2 ? 0.5 : 0), y, 0.9]); add(heap(list, C.S.rock)); }
       if (w.kind === 'pile') { for (let r = 0; r < 4; r++) { const l = add(at(mesh(rod, lam(r % 2 ? '#7a5634' : '#8d6640'), 0.42, 11 - r * 0.5, 0.42), w.s + (r % 2 ? 0.4 : -0.1), 0, 0.4 + r * 0.68)); l.rotation.z = Math.PI / 2 + (r % 2 ? 0.03 : -0.03); } }
@@ -65,8 +66,8 @@ export function makeTrials(scene) {
     if (t.id === 'hilltop') { const y = C.land(t.s + 25.5, 0) + 2; o.ring = at(new THREE.Mesh(ringG, new THREE.MeshBasicMaterial({ color: '#c79bff', transparent: true, opacity: 0.85, side: THREE.DoubleSide, depthWrite: false })), t.s + 25.5, 0, 0.12, y); }
     if (t.id === 'cart') { const c = o.cart = new THREE.Group(), b = mesh(box, lam('#8d6640'), 1.7, 0.7, 2.1); b.position.y = 0.95; c.add(b); for (const x of [-1, 1]) { const w = mesh(rod, lam('#4a3420'), 0.55, 0.16, 0.55); w.rotation.z = Math.PI / 2; w.position.set(x * 0.98, 0.55, 0); c.add(w); const p = mesh(rod, lam('#6b4a2c'), 0.06, 2.6, 0.06); p.rotation.x = Math.PI / 2; p.position.set(x * 0.42, 0.95, -2.2); c.add(p); (c.userData.w ||= []).push(w); } for (let i = 0; i < 5; i++) { const m = mesh(dot, lam(i % 2 ? '#e8a23a' : '#c2562f'), 0.36); m.position.set((i % 3 - 1) * 0.45, 1.45, (i % 2 - 0.5) * 0.9); c.add(m); } g.add(c); }
     if (t.load) { const c = o.load = new THREE.Group(); for (const x of [-1, 1]) { const m = mesh(dot, lam('#c9a467'), 0.3, 0.42, 0.5); m.position.set(x * 0.42, 0.95, 0); c.add(m); } const m = mesh(box, lam('#8a3f2e'), 0.9, 0.07, 0.6); m.position.y = 1.22; c.add(m); c.visible = false; g.add(c); }
-    if (t.id === 'fires') { const n = 26; o.jet = new THREE.InstancedMesh(dot, new THREE.MeshBasicMaterial({ color: '#bfeaff', transparent: true, opacity: 0.8 }), n); o.jet.frustumCulled = false; o.jet.visible = false; g.add(o.jet); }
-    if (t.id === 'beam') { o.puff = new THREE.InstancedMesh(box, new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.5, depthWrite: false }), 22); o.puff.frustumCulled = false; o.puff.visible = false; g.add(o.puff); }
+    if (t.id === 'fires') { const n = 26; o.jet = many(dot, new THREE.MeshBasicMaterial({ color: '#bfeaff', transparent: true, opacity: 0.8 }), n); o.jet.frustumCulled = false; o.jet.visible = false; g.add(o.jet); }
+    if (t.id === 'beam') { o.puff = many(box, new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.5, depthWrite: false }), 22); o.puff.frustumCulled = false; o.puff.visible = false; g.add(o.puff); }
     for (const a of t.mates || []) { const m = hire(a.kind); m.yaw = a.back ? 0 : a.yaw ?? Math.PI; m.a = a; if (a.asleep) { m.z = new THREE.Sprite(zed); m.z.scale.setScalar(0.7); g.add(m.z); } if (a.loot) { m.loot = mesh(dot, lam('#a8402a'), 0.2, 0.2, 0.3); g.add(m.loot); } o.mates.push(m); }
     for (const m of g.children) { m.matrixAutoUpdate = true; } scene.add(g); return o;
   }
@@ -74,12 +75,12 @@ export function makeTrials(scene) {
   // what the special moves look like
   const wave = new THREE.Mesh(new THREE.RingGeometry(0.82, 1, 48).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#ffd873', transparent: true, side: THREE.DoubleSide, depthWrite: false })); wave.visible = false; scene.add(wave);
   const liana = new THREE.Mesh(rod, lam('#5f7d33')); liana.visible = false; scene.add(liana); const hold = V();
-  const streak = new THREE.InstancedMesh(box, new THREE.MeshBasicMaterial({ color: '#d9c4ff', transparent: true, opacity: 0.55, depthWrite: false }), 14); streak.frustumCulled = false; streak.visible = false; scene.add(streak);
+  const streak = many(box, new THREE.MeshBasicMaterial({ color: '#d9c4ff', transparent: true, opacity: 0.55, depthWrite: false }), 14); streak.frustumCulled = false; streak.visible = false; scene.add(streak);
   // the leaf shield: a bubble of blue light
   const bubble = new THREE.Mesh(new THREE.SphereGeometry(1, 28, 18), new THREE.ShaderMaterial({ transparent: true, depthWrite: false, uniforms: { t: clock, k: { value: 0 } }, vertexShader: 'varying vec3 q; varying float f; void main(){ q=position; vec4 v=modelViewMatrix*vec4(position,1.); f=1.-abs(dot(normalize(normalMatrix*normal),normalize(-v.xyz))); gl_Position=projectionMatrix*v; }', fragmentShader: `uniform float t,k; varying vec3 q; varying float f; void main(){ float w=.5+.5*sin(q.y*9.-t*3.+sin(q.x*5.+t)*1.4); vec3 c=mix(vec3(.02,.20,1.),vec3(.12,.62,1.6),pow(f,3.)); gl_FragColor=vec4(c,(pow(f,2.)*.8+.16+.10*w)*k); ${END} }` })); bubble.visible = false; bubble.renderOrder = 8; scene.add(bubble);
 
   function clear() { for (const o of shows) { scene.remove(o.g); o.g.traverse(m => { if (m.isInstancedMesh) m.dispose(); if (m.geometry && !m.isSprite && !keepG.has(m.geometry)) m.geometry.dispose(); }); } shows = []; for (const [k, a] of busy.splice(0)) { a.root.visible = false; a.a = a.z = a.loot = null; spare[k].push(a); } }
-  function setRound(race) { clear(); for (const t of race.trials) if (t.part === race.part) shows.push(build(t)); }
+  function setRound(race) { clear(); for (const t of race.trials) if (t.part === race.part) shows.push(build(t)); for (const k in spare) for (const a of spare[k].splice(0)) letGo(a); }
   function update(dt, race, pet, at) {
     clock.value += dt; const p = race.player, T = clock.value;
     for (const o of shows) {

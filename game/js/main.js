@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { bend, unbend, icon, TRACKS } from './track.js'; import { aimBend } from './bend.js';
 import * as C from './course.js';
 import { Race, ANIMALS, PLAYABLE, autopilot } from './race.js';
-import { makeAnimal, warmth, glow } from './animals.js';
+import { makeAnimal, letGo, warmth, glow } from './animals.js';
 import { makeWorld, THEMES } from './world.js';
 import { makeTrials } from './trials.js';
 import { MOVES, NEEDS, PRICE, TRIALS } from './powers.js';
@@ -20,6 +20,8 @@ import { makeVoice } from './voice.js'; import { CALLS, CHEERS } from './lines.j
 const $ = id => document.getElementById(id), V = () => new THREE.Vector3();
 const canvas = $('view'), renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
 renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.12; renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap; renderer.info.autoReset = false;
+// A shader that is linked is not needed any more, but its long text stays in memory as long as it is attached. Three.js only marks it as deleted.
+{ const gl = renderer.getContext(), of = new WeakMap(), { attachShader, deleteShader } = Object.getPrototypeOf(gl); gl.attachShader = (p, s) => { of.set(s, p); attachShader.call(gl, p, s); }; gl.deleteShader = s => { if (of.has(s) && gl.isProgram(of.get(s))) gl.detachShader(of.get(s), s); deleteShader.call(gl, s); }; }
 const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(58, 1, 0.1, 700);
 
 let race = new Race('rusk', { practice: true, emit: heard }), world = makeWorld(scene, race), pet = null, state = 'choose', chosen = 'rusk', mode = 'race';
@@ -37,6 +39,8 @@ const rival = id => crowd[id] ||= (() => { const m = makeAnimal(ANIMALS[id].kind
 function lineUp() {
   for (const k in crowd) { crowd[k].root.visible = false; crowd[k].tag.hidden = true; } $('dots').textContent = '';
   runners = race.rivals.map(a => { const m = rival(a.id); m.root.scale.setScalar(1); m.yaw = Math.PI; m.root.rotation.x = 0; const d = document.createElement('i'); d.style.background = TONES[a.id]; d.title = T(a.name); $('dots').append(d); m.dot = d; return [a, m]; });
+  // rivals that this race does not need
+  for (const k in crowd) if (!runners.some(([, m]) => m === crowd[k])) { letGo(crowd[k]); crowd[k].tag.remove(); delete crowd[k]; }
   const me = document.createElement('i'); me.className = 'me'; $('dots').append(me); $('dots').hidden = !runners.length;
 }
 const tv = V();
@@ -303,7 +307,7 @@ $('mapb').onclick = $('pmap').onclick = openMap; $('cclose').onclick = closeMap;
 function resume() { ticks = 4; show(null); canvas.focus(); state = 'count'; countdown = 3; }
 function start(id, seed, how = mode, level = lv, diff = hard) { // every start is a new round with its own course
   chosen = id; mode = how; lv = level; hard = diff; const lvl = LEVELS[lv], roster = left && left.who === id && left.level === lv && left.hard === hard ? left.ids : undefined; race = new Race(id, { practice: mode === 'practice', trials: !window.SummitRun?.plain, emit: heard, seed, level: lvl, mode: MODES[hard], roster }); $('field').textContent = race.all.length; $('lname').textContent = levelWords(); ticks = 4; document.body.classList.toggle('racing', mode === 'race'); lineUp(); if (world.place === C.scene) lay(); else travel(); world.setTheme(sceneLook(), lvl); clearBubbles(); nameMove(); swoosh.visible = false; tips = {}; hints = HINTS(); Object.assign(cheers, { at: {}, any: -99, place: 0, run: 0, still: 0 }); dark = 0; held.clear(); press = {}; setSprint(false); yaw = tilt = 0;
-  dress(id); follow(1); show(null); canvas.focus(); state = 'count'; countdown = 3; $('who').textContent = whoRuns(id); { const t = L`Level ${lv + 1}: ${lvl.name}`; say(T(lvl.news), 5.5, t, line(`level-${lv + 1}`, t)); }
+  dress(id); for (const k in pets) if (k !== id) { letGo(pets[k]); delete pets[k]; } follow(1); show(null); canvas.focus(); state = 'count'; countdown = 3; $('who').textContent = whoRuns(id); { const t = L`Level ${lv + 1}: ${lvl.name}`; say(T(lvl.news), 5.5, t, line(`level-${lv + 1}`, t)); }
 }
 // ---- choosing a level and how hard it is
 let ticks = 0;
@@ -333,7 +337,7 @@ function cast() { // who is still running, and who went out last
 // The voice knows its lines by their English text, so the scenes are built in English too.
 function tell(name, then, label = '') {
   const now = language(), all = () => [].concat(name).flatMap(n => scenes(who)[n]), who = cast(); setLanguage('en'); const english = all(); setLanguage(now); const list = all(); list.forEach((q, i) => { q.lines = q.aloud || [english[i].say]; }); after = label; clearBubbles(); $('msg').classList.remove('on'); sayT = 0; drop(); for (const i of ['ahead', 'mission', 'under', 'air', 'gust']) $(i).hidden = true; show('story'); state = 'story'; document.body.classList.add('telling'); canvas.focus({ preventScroll: true });
-  story.play(list, chosen, () => { document.body.classList.remove('telling'); $('fade').style.opacity = 0; voice.stop(); for (const n of [].concat(name)) seen[n] = 1; store(); then(); });
+  story.play(list, chosen, () => { document.body.classList.remove('telling'); fade(0); voice.stop(); for (const n of [].concat(name)) seen[n] = 1; store(); then(); });
 }
 function begin(level) { const c = chapter(level); lv = level; if (c && !seen[c]) tell(c, () => start(chosen, undefined, 'race', level), 'Race'); else start(chosen, undefined, 'race', level); }
 $('tnext').onclick = e => { e.currentTarget.blur(); story.next(); }; $('tskip').onclick = () => story.skip();
@@ -541,20 +545,29 @@ function choosing(dt) { // the animal stands in the light and the camera walks a
 }
 // How tight the race is, from 0 to 1, for everything you see: light, wind, leaves, camera and the edges of the screen.
 const still = matchMedia('(prefers-reduced-motion:reduce)').matches; let heat = 0, throb = 0;
+// The red edges are drawn into the picture. As an element over the page they would need the memory of a whole screen.
+const edges = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({ uniforms: { k: { value: 0 } }, transparent: true, premultipliedAlpha: true, depthTest: false, depthWrite: false, fog: false, vertexShader: 'varying vec2 p; void main(){ p=position.xy; gl_Position=vec4(position.xy,0.,1.); }',
+  fragmentShader: 'varying vec2 p; uniform float k; void main(){ float t=length(vec2(p.x/1.4142,(p.y+.04)/1.4708)); gl_FragColor=k*mix(vec4(.353,.071,.024,1.)*.651*smoothT(t,.48,.82),vec4(.165,.024,.008,1.)*.851,smoothT(t,.82,1.)); }'.replace('void main', 'float smoothT(float t,float a,float b){ return clamp((t-a)/(b-a),0.,1.); } void main') }));
+edges.material.userData.flat = true; edges.frustumCulled = false; edges.renderOrder = 1000; edges.visible = false; scene.add(edges);
 function warm(dt) {
   const to = state === 'choose' || state === 'done' || state === 'story' ? 0 : race.intensity; heat += (to - heat) * Math.min(1, dt * 1.6); throb = still ? 0.5 : Math.pow(0.5 + 0.5 * Math.sin(clock * (heat > 0.68 ? 8.3 : 5.2)), 3);
-  $('edge').style.opacity = state === 'run' || state === 'count' ? (heat * (0.62 + 0.38 * throb)).toFixed(3) : 0; const m = heat > 0.68 ? 'intense' : heat > 0.3 ? 'tense' : 'calm'; if (document.body.dataset.mood !== m) document.body.dataset.mood = m;
+  edges.visible = (edges.material.uniforms.k.value = state === 'run' || state === 'count' ? heat * (0.62 + 0.38 * throb) : 0) > 0.004; const m = heat > 0.68 ? 'intense' : heat > 0.3 ? 'tense' : 'calm'; if (document.body.dataset.mood !== m) document.body.dataset.mood = m;
 }
+// Three.js throws a shader program away with the last material that uses it. A new place has new materials but needs the same programs, and making
+// them again takes time and leaves tens of megabytes of text behind. So these programs stay, except those of a ShaderMaterial, which get a new number each time.
+let kept = 0; function keepPrograms() { const list = renderer.info.programs; if (list.length === kept) return; for (const p of list) if (!p.kept && !/^\d/.test(p.cacheKey)) { p.kept = true; p.usedTimes++; } kept = list.length; }
+function fade(v) { const f = $('fade').style; f.opacity = v.toFixed(3); f.visibility = v > 0.002 ? 'visible' : 'hidden'; } // an element that only cannot be seen still takes the memory of a whole screen
 function draw(dt) {
-  if (state !== 'story') { if (state !== 'pause' && state !== 'settings') dark = Math.max(0, dark - dt * 1.5); $('fade').style.opacity = Math.min(1, dark * 1.4).toFixed(2); }
+  if (state !== 'story') { if (state !== 'pause' && state !== 'settings') dark = Math.max(0, dark - dt * 1.5); fade(Math.min(1, dark * 1.4)); }
   warm(state === 'pause' || state === 'settings' ? 0 : dt);
   const at0 = state === 'settings' ? before : state;
-  stage.hide(state === 'story'); if (state === 'story') { story.draw(dt, still); aimBend(-story.look.z, story.look.x, 'straight'); camera.updateMatrixWorld(); world.update(dt, camera.position, story.look, race, true, 0); sound.update(dt, race, race.level, race.level.look === 'night', false); renderer.info.reset(); renderer.render(scene, camera); $('fade').style.opacity = story.dark.toFixed(3); $('tbar').style.width = story.progress * 100 + '%'; return; }
+  stage.hide(state === 'story'); if (state === 'story') { story.draw(dt, still); aimBend(-story.look.z, story.look.x, 'straight'); camera.updateMatrixWorld(); world.update(dt, camera.position, story.look, race, true, 0); sound.update(dt, race, race.level, race.level.look === 'night', false); renderer.info.reset(); renderer.render(scene, camera); fade(story.dark); $('tbar').style.width = story.progress * 100 + '%'; return; }
   if (at0 === 'choose') choosing(dt); else { if (pet.rider) pet.rider.wave = false; placePet(at0 === 'pause' || at0 === 'done' ? 0 : dt); follow(at0 === 'pause' ? 0 : dt); }
   camera.updateMatrixWorld(); drawRivals(at0 === 'pause' || at0 === 'done' ? 0 : dt);
-  world.update(at0 === 'pause' ? 0 : dt, camera.position, at, race, Math.abs(yaw) > 0.7, heat); sound.update(dt, race, race.level, sceneLook() === 'night', state === 'run'); renderer.info.reset(); sweep(at0 === 'pause' ? 0 : dt); stage.update(at0 === 'pause' || at0 === 'settings' ? 0 : dt, race, pet, at); renderer.render(scene, camera); hud(); floatBubbles(); drawBadge();
+  world.update(at0 === 'pause' ? 0 : dt, camera.position, at, race, Math.abs(yaw) > 0.7, heat); sound.update(dt, race, race.level, sceneLook() === 'night', state === 'run'); renderer.info.reset(); sweep(at0 === 'pause' ? 0 : dt); stage.update(at0 === 'pause' || at0 === 'settings' ? 0 : dt, race, pet, at); renderer.render(scene, camera); keepPrograms(); hud(); floatBubbles(); drawBadge();
 }
-function size() { const w = innerWidth, h = innerHeight; renderer.setPixelRatio(Math.min(devicePixelRatio, [1.75, 1.25, 1, 0.75][world.quality])); renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix(); }
+const PIXELS = 1920 * 1080 * 1.02; // The picture takes about 45 bytes for each point, so this is where most of the memory goes. A larger screen shows it enlarged.
+function size() { const w = innerWidth, h = innerHeight; renderer.setPixelRatio(Math.min(devicePixelRatio, [1.75, 1.25, 1, 0.75][world.quality], Math.sqrt(PIXELS / (w * h)))); renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix(); }
 addEventListener('resize', size);
 let last = 0, rest = 0, slow = 0, manual = false;
 function frame(now) {
@@ -574,10 +587,12 @@ function allWords() {
 function useLanguage(code) { stopAsk(); setLanguage(code); chosenLang = language(); voice.use(chosenLang); $('setnote').textContent = ''; allWords(); if (state === 'done' || (state === 'settings' && before === 'done')) finish(ended, true); }
 for (const b of document.querySelectorAll('[data-lang]')) b.onclick = () => { useLanguage(b.dataset.lang); store(); speak('Welcome to Summit Run!', true); };
 voice.use(language());
+// One empty picture with only the lights in it. Without it, the first picture does not know the light yet, and every shadow program is made a second time in the next one.
+scene.traverse(o => { if (o.isLight) o.layers.enable(31); }); camera.layers.set(31); renderer.render(scene, camera); camera.layers.set(0);
 useKeys(); useLook(look); pick('rusk'); useLevel(lv); world.storm = () => sound.thunder(); size(); if (touch) useTouch(); useRider(false); allWords(); show('choose'); $('load').remove(); requestAnimationFrame(frame);
 
 // For the automatic tests: step the game by hand instead of in real time.
-window.SummitRun = { auto: autopilot, stage, lay, get race() { return race; }, get state() { return state; }, get zoom() { return zoom; }, get sprint() { return sprintOn; }, set sprint(on) { setSprint(+on); }, chart, story, tell, begin, seen, get heat() { return heat; }, get warm() { return pet.warm.value; }, get mapOpen() { return mapOpen; }, get touch() { return touch; }, held, kid, times, saveText, readSave, snapshot, set files(f) { files = f; },  get pet() { return pet; }, get view() { return view; }, get photo() { return photo; }, useRider, camera, renderer, scene, get world() { return world; }, autopilot, C, toPart(n) { for (const a of race.all) a.part = n; race.enter(n); heard('part', n); }, stop() { manual = true; }, go() { manual = false; last = performance.now(); requestAnimationFrame(frame); }, step(n = 1) { for (let i = 0; i < n; i++) tick(1 / 60); }, draw, start: (id, seed, how = 'practice', level = 0, diff = 'mid') => start(id, seed, how, level, diff), pick, useLevel, sound, volume, best, LEVELS, bubbles, crowd, useLook, bind, voice, useLanguage, misses, get language() { return language(); },
+window.SummitRun = { auto: autopilot, stage, lay, get race() { return race; }, get state() { return state; }, get zoom() { return zoom; }, get sprint() { return sprintOn; }, set sprint(on) { setSprint(+on); }, chart, story, tell, begin, seen, get heat() { return heat; }, get edge() { return edges.material.uniforms.k.value; }, get warm() { return pet.warm.value; }, get mapOpen() { return mapOpen; }, get touch() { return touch; }, held, kid, times, saveText, readSave, snapshot, set files(f) { files = f; },  get pet() { return pet; }, get view() { return view; }, get photo() { return photo; }, useRider, camera, renderer, scene, get world() { return world; }, autopilot, C, toPart(n) { for (const a of race.all) a.part = n; race.enter(n); heard('part', n); }, stop() { manual = true; }, go() { manual = false; last = performance.now(); requestAnimationFrame(frame); }, step(n = 1) { for (let i = 0; i < n; i++) tick(1 / 60); }, draw, start: (id, seed, how = 'practice', level = 0, diff = 'mid') => start(id, seed, how, level, diff), pick, useLevel, sound, volume, best, LEVELS, bubbles, crowd, useLook, bind, voice, useLanguage, misses, get language() { return language(); },
   lines() { // every line the voice can say, in the language in use: tools/voices.py records them
     const all = [...CALLS, ...Object.values(CHEERS).flat()].map(l => line(l, T(l))), add = (id, text, who) => { if (!all.some(l => l.id === id)) all.push({ id, text, who }); };
     for (let n = 1; n < 10; n++) add(`lives-${n}`, lifeLeft(n)); LEVELS.forEach((l, i) => add(`level-${i + 1}`, L`Level ${i + 1}: ${l.name}`)); for (const k in MOVES) add('move-' + k, L`${MOVES[k].name}!`); for (const o of [...OUCH.map(o => o[1]), 'Ouch']) add('ouch-' + o, L`${o}!`);

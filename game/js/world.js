@@ -39,20 +39,22 @@ function thin(s) { s.fragmentShader = s.fragmentShader.replace('#include <alphat
 // Leaves and grass sway in the wind.
 function sway(mat, amount, high) {
   mat.onBeforeCompile = s => {
-    s.uniforms.uW = wind;
-    s.vertexShader = 'uniform float uW;\n' + s.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
+    s.uniforms.uW = wind; s.uniforms.uSway = { value: new THREE.Vector2(amount, high) };
+    s.vertexShader = 'uniform float uW; uniform vec2 uSway;\n' + s.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
       #ifdef USE_INSTANCING
         vec3 ip=vec3(instanceMatrix[3]);
       #else
         vec3 ip=vec3(modelMatrix[3]);
       #endif
-      float bend=${amount.toFixed(3)}*smoothstep(0.,${high.toFixed(1)},position.y);
+      float bend=uSway.x*smoothstep(0.,uSway.y,position.y);
       transformed.x+=sin(uW*1.3+ip.x*.4+ip.z*.3+position.y*.6)*bend; transformed.z+=cos(uW*1.7+ip.x*.3+position.x)*bend*.6;`);
   };
   const vary = mat.onBeforeCompile; mat.onBeforeCompile = s => { vary(s); thin(s); tinted(s, 0.72); };
-  mat.customProgramCacheKey = () => 'sway' + amount + high;
+  mat.customProgramCacheKey = () => 'sway'; // one program for all of them
   return mat;
 }
+// Many copies of one shape. All have a colour for each copy, white at first, so that they can share programs on the graphics card.
+export function many(geo, mat, n) { const m = new THREE.InstancedMesh(geo, mat, n); m.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(n * 3).fill(1), 3); return m; }
 function merge(list) {
   const out = { position: [], normal: [], uv: [], color: [] }, idx = []; let o = 0;
   for (const g of list) { const n = g.attributes.position.count; for (const k in out) { const a = g.attributes[k]; if (a) for (const v of a.array) out[k].push(v); else for (let i = 0; i < n * (k === 'uv' ? 2 : 3); i++) out[k].push(k === 'color' ? 1 : 0); } const ix = g.index ? g.index.array : [...Array(n).keys()]; for (const i of ix) idx.push(i + o); o += n; }
@@ -74,6 +76,14 @@ function crown(blobs, cards, size, seed, tilt = 1) {
 }
 function rockGeo(seed, tone, fine = 2) { const g = new THREE.IcosahedronGeometry(1, fine), p = g.attributes.position, c = [], a = col(tone), m = col('#5f7a3a'), o = new THREE.Color(); for (let i = 0; i < p.count; i++) { const x = p.getX(i), y = p.getY(i), z = p.getZ(i), k = 0.8 + 0.2 * Math.sin(x * 3 + seed) * Math.cos(z * 2.6 + seed * 2) + 0.1 * Math.sin(y * 5 + seed); p.setXYZ(i, x * k, y * k * 0.72, z * k); o.copy(a).lerp(m, THREE.MathUtils.smoothstep(y + 0.2 * Math.sin(x * 6), 0.35, 0.8) * 0.8).offsetHSL(0, 0, Math.sin(x * 11 + z * 7) * 0.03); c.push(o.r, o.g, o.b); } g.setAttribute('color', new THREE.Float32BufferAttribute(c, 3)); g.computeVertexNormals(); return g; }
 
+// The picture of the shadows. Three.js would take 8 bytes for each point, with colours that nobody looks at and a depth that is finer than needed. This takes 3.
+// All places use the same one, one after the other.
+let shade = null;
+function shadowMap(light, n) {
+  const s = light.shadow; s.map = null; if (shade && shade.width !== n) { shade.dispose(); shade = null; } if (!n) return; s.mapSize.set(n, n); s.camera.updateProjectionMatrix(); if (shade) { s.map = shade; return; } const depth = new THREE.DepthTexture(n, n, THREE.UnsignedShortType);
+  depth.compareFunction = THREE.LessEqualCompare; depth.minFilter = depth.magFilter = THREE.LinearFilter; s.map = shade = new THREE.WebGLRenderTarget(n, n, { format: THREE.RedFormat, depthTexture: depth });
+}
+
 export function makeWorld(scene0, race) {
   const scene = new THREE.Group(), L = C.S, place0 = C.scene; scene0.add(scene); // everything of this place, so it can be taken away in one go
   let clouds = null; const world = new THREE.Group(), sunDir = SUN.clone(); scene.add(world);
@@ -94,7 +104,7 @@ export function makeWorld(scene0, race) {
   sky.renderOrder = -10; sky.material.userData.flat = true; scene.add(sky);
 
   const hemi = new THREE.HemisphereLight('#d8e6ee', '#7d7448', 2.5), sun = new THREE.DirectionalLight('#ffd6a0', 4.2);
-  sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); Object.assign(sun.shadow.camera, { left: -34, right: 34, top: 34, bottom: -34, near: 1, far: 150 }); sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.05;
+  sun.castShadow = true; Object.assign(sun.shadow.camera, { left: -34, right: 34, top: 34, bottom: -34, near: 1, far: 150 }); sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.05; shadowMap(sun, 2048);
   scene.add(hemi, sun, sun.target);
 
   // the mountain far away, where the race will end
@@ -147,7 +157,7 @@ export function makeWorld(scene0, race) {
   const grassM = sway(new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }), 0.09, 0.6), flower = (() => { const g = merge([new THREE.CylinderGeometry(0.012, 0.012, 0.34, 4).translate(0, 0.17, 0), new THREE.IcosahedronGeometry(0.055, 0).translate(0, 0.36, 0)]); return g; })();
   const rocks = [rockGeo(1, '#827b6d'), rockGeo(5, '#76705f')], rockM = new THREE.MeshLambertMaterial({ vertexColors: true }); rockM.onBeforeCompile = s => tinted(s); rockM.customProgramCacheKey = () => 'rock';
   const groups = [];
-  const place = (list, geo, mat, shadow, get) => { if (place0 !== 'forest' && geo !== blade) list = list.filter(p => p.kind !== undefined || C.grows(p.s, p.u)); else if (place0 !== 'forest') list = list.filter(p => p.wet || (C.grows(p.s, p.u) && (place0 !== 'summit' || p.a > 4.4))); if (!list.length) return null; const m = new THREE.InstancedMesh(geo, mat, list.length); list.forEach((p, i) => { Q.setFromAxisAngle(UP, p.a); m.setMatrixAt(i, M.compose(P.set(p.u, C.ground(p.s, p.u) - (p.sink || 0), -p.s), Q, S.setScalar(p.k))); if (p.c) m.setColorAt(i, p.c); }); m.castShadow = shadow; m.receiveShadow = !shadow || mat === rockM; m.computeBoundingSphere(); world.add(m); return m; };
+  const place = (list, geo, mat, shadow, get) => { if (place0 !== 'forest' && geo !== blade) list = list.filter(p => p.kind !== undefined || C.grows(p.s, p.u)); else if (place0 !== 'forest') list = list.filter(p => p.wet || (C.grows(p.s, p.u) && (place0 !== 'summit' || p.a > 4.4))); if (!list.length) return null; const m = many(geo, mat, list.length); list.forEach((p, i) => { Q.setFromAxisAngle(UP, p.a); m.setMatrixAt(i, M.compose(P.set(p.u, C.ground(p.s, p.u) - (p.sink || 0), -p.s), Q, S.setScalar(p.k))); if (p.c) m.setColorAt(i, p.c); }); m.castShadow = shadow; m.receiveShadow = !shadow || mat === rockM; m.computeBoundingSphere(); world.add(m); return m; };
   const spots = new Map();
   const dry = s => s > C.STREAM.a - 3 && s < C.STREAM.b + 3 || s > C.GAP.a - 4 && s < C.GAP.b + 4;
   for (let c0 = -50; c0 < 1130; c0 += 50) {
@@ -200,7 +210,7 @@ export function makeWorld(scene0, race) {
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(cl, 3)); g.setIndex(ix); const f = g.toNonIndexed(); f.computeVertexNormals(); return f; };
   const slabM = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }); slabM.onBeforeCompile = s => tinted(s); slabM.customProgramCacheKey = () => 'slab';
   for (const p of C.PLATFORMS) if (p.kind === 'ledge') world.add(solid(slab(p, p.rel[0] + 1.4), slabM));
-    else if (p.kind === 'rope') { const N = Math.round((p.b - p.a) / 0.72), m = new THREE.InstancedMesh(new THREE.BoxGeometry(1.9, 0.09, 0.5), new THREE.MeshLambertMaterial({ color: '#8a6440' }), N + 1); for (let i = 0; i <= N; i++) { const s = p.a + i * (p.b - p.a) / N; Q.setFromAxisAngle(UP, 0.05 * Math.sin(i * 3)); m.setMatrixAt(i, M.compose(C.toWorld(s, p.u, C.platformTop(p, s) - 0.04, P), Q, S.setScalar(1))); } m.castShadow = true; m.frustumCulled = false; world.add(m);
+    else if (p.kind === 'rope') { const N = Math.round((p.b - p.a) / 0.72), m = many(new THREE.BoxGeometry(1.9, 0.09, 0.5), new THREE.MeshLambertMaterial({ color: '#8a6440' }), N + 1); for (let i = 0; i <= N; i++) { const s = p.a + i * (p.b - p.a) / N; Q.setFromAxisAngle(UP, 0.05 * Math.sin(i * 3)); m.setMatrixAt(i, M.compose(C.toWorld(s, p.u, C.platformTop(p, s) - 0.04, P), Q, S.setScalar(1))); } m.castShadow = true; m.frustumCulled = false; world.add(m);
       for (const e of [-1, 1]) for (const h of [0, 1]) world.add(solid(loft([...Array(9).keys()].map(i => { const s = p.a - 0.6 + (p.b - p.a + 1.2) * i / 8; return { p: [p.u + e, C.platformTop(p, s) + h * (0.75 + 0.35 * ((i - 4) / 4) ** 2), -s], r: [0.045, 0.045] }; }), barkTint('#b79a68', '#8f7547'), 5, 2))); for (const e of [-1, 1]) for (const s of [p.a - 0.6, p.b + 0.6]) put(solid(trunk(1.5, 0.12, '#75583d', '#4c3823', 0, 7)), s, p.u + e, C.land(s, p.u) - 0.1); }
   for (const p of C.PLATFORMS.slice(0, 6)) { const m = solid(along(p, p.w, topMoss(p), p.kind === 'bridge' ? 0.55 : 0.4)); world.add(m); if (p.kind === 'high') for (let s = p.a + 14; s < p.b; s += 13) { const h = C.platformTop(p, s) - C.land(s, 0), t = solid(trunk(h, 0.5, '#5a4634', '#3d2f23', 0)); put(t, s, p.u, C.land(s, 0) - 0.4); } if (p.launch) for (const x of [p.a + 9, p.b - 2]) { const h = C.platformTop(p, x) - C.land(x, 0), t = solid(trunk(h, 0.45, '#5a4634', '#3d2f23', 0)); put(t, x, p.u, C.land(x, 0) - 0.6); } }
   // hollow root tunnel
@@ -248,7 +258,7 @@ export function makeWorld(scene0, race) {
   scenery();
   // what only this place has
   function scenery() {
-    const q = C.rng(44), inst = (geo, mat, list, shadow = true) => { const m = new THREE.InstancedMesh(geo, mat, list.length); list.forEach(([s, u, y, sx, sy, sz, a], i) => { Q.setFromAxisAngle(UP, a); m.setMatrixAt(i, M.compose(P.set(u, y, -s), Q, S.set(sx, sy, sz))); }); m.castShadow = shadow; m.frustumCulled = false; world.add(m); return m; };
+    const q = C.rng(44), inst = (geo, mat, list, shadow = true) => { const m = many(geo, mat, list.length); list.forEach(([s, u, y, sx, sy, sz, a], i) => { Q.setFromAxisAngle(UP, a); m.setMatrixAt(i, M.compose(P.set(u, y, -s), Q, S.set(sx, sy, sz))); }); m.castShadow = shadow; m.frustumCulled = false; world.add(m); return m; };
     if (place0 === 'cliffs' || place0 === 'summit') { // stone towers standing in the valley
       const tower = loft([[0, 1.25], [0.2, 1.02], [0.42, 1.06], [0.5, 0.86], [0.74, 0.92], [0.8, 0.74], [0.97, 0.7], [1, 0.3]].map(([y, r], i) => ({ p: [Math.sin(i * 2) * 0.08, y, Math.cos(i * 3) * 0.08], r: [r, r] })), (() => { const a = col(L.rock), b = col(place0 === 'cliffs' ? '#c08a62' : '#8b919c'), m = col(L.grass), o = new THREE.Color(); return (x, y, z) => o.copy(a).lerp(b, 0.5 + 0.5 * Math.sin(y * 38 + Math.sin(x * 4))).lerp(m, y > 0.965 ? 0.85 : 0).offsetHSL(0, 0, Math.sin(Math.atan2(z, x) * 7) * 0.03); })(), 13, 2), list = [];
       for (const side of place0 === 'cliffs' ? [-1] : [-1, 1]) for (let i = 0; i < 26; i++) { const s = 60 + i * 38 + q() * 22, e = C.edge(s, side), d = e + 24 + q() * 70, r = 5 + q() * 8, base = C.land(s, 0) - 58, top = place0 === 'cliffs' ? 40 + q() * 34 : 30 + q() * 24; if (d - r > e + 9) list.push([s, side * d, base, r, top, r * (0.8 + q() * 0.4), q() * 6]); }
@@ -313,12 +323,13 @@ export function makeWorld(scene0, race) {
     chick.add(m(merge([ball(0.27, '#ffd447', 0, 0.36, 0, 0.95), ball(0.19, '#ffdf6b', 0, 0.68, 0.12), ball(0.034, '#17100e', 0.1, 0.73, 0.26), ball(0.034, '#17100e', -0.1, 0.73, 0.26), loft([{ p: [0, 0.67, 0.28], r: [0.06, 0.05] }, { p: [0, 0.65, 0.42], r: [0.006, 0.006] }], one('#ef7f22'), 7, 1), ...[-0.1, 0.1].map(x => stalk(0.18, 0.02, '#ef7f22').translate(x, 0.08, 0)), loft([{ p: [0, 0.38, -0.2], r: [0.12, 0.08] }, { p: [0, 0.52, -0.4], r: [0.01, 0.01] }], one('#f3bf30'), 7, 1)])));
     for (const x of [-1, 1]) { const w = m(loft([{ p: [0, 0, 0], r: [0.03, 0.1] }, { p: [x * 0.06, -0.1, -0.08], r: [0.03, 0.12] }, { p: [x * 0.05, -0.2, -0.2], r: [0.008, 0.02] }], one('#f3bf30'), 8, 2), 0.46); w.position.x = x * 0.25; chick.add(w); wings.push([w, x]); } chick.visible = false; world.add(chick); }
   let jobs = [];
+  const postG = new THREE.CylinderGeometry(0.07, 0.09, 1.7, 8), boardG = new THREE.BoxGeometry(1.15, 0.72, 0.09);
   function setMissions(race) {
-    for (const j of jobs) for (const o of j.all) world.remove(o); jobs = [];
+    for (const j of jobs) for (const o of j.all) { world.remove(o); o.traverse(q => q.geometry?.dispose()); } jobs = []; // a shape that is used again goes back to the graphics card by itself
     for (const m of race.missions) {
       const j = { m, all: [], acorns: [], chickAt: m.id === 'chick' ? [m.s + 1.5, m.u - 1] : null }, add = (o, s, u, y = 0) => { put(o, s, u, C.ground(s, u) + y); j.all.push(o); return o; };
       j.beam = add(new THREE.Mesh(beamG, beamM), m.s, m.u); j.ring = add(new THREE.Mesh(ringG, ringM), m.s, m.u, 0.14);
-      const sign = new THREE.Group(), post = solid(new THREE.CylinderGeometry(0.07, 0.09, 1.7, 8), signM), board = solid(new THREE.BoxGeometry(1.15, 0.72, 0.09), signM), pic = new THREE.Mesh(m.id === 'chick' ? merge([ball(0.17, '#ffd447', 0, -0.06, 0), ball(0.12, '#ffdf6b', 0, 0.14, 0.03)]) : acornG, coatM); post.position.y = 0.85; board.position.y = 1.62; pic.position.set(0, 1.62, 0.16); sign.add(post, board, pic); add(sign, m.s + 1.2, m.u - 2.9);
+      const sign = new THREE.Group(), post = solid(postG, signM), board = solid(boardG, signM), pic = new THREE.Mesh(m.id === 'chick' ? merge([ball(0.17, '#ffd447', 0, -0.06, 0), ball(0.12, '#ffdf6b', 0, 0.14, 0.03)]) : acornG, coatM); post.position.y = 0.85; board.position.y = 1.62; pic.position.set(0, 1.62, 0.16); sign.add(post, board, pic); add(sign, m.s + 1.2, m.u - 2.9);
       if (m.aim) { pic.geometry = badge(m.id); pic.position.y = 1.62; j.marks = m.marks.map(([s, u], i) => { const o = model(m, i), y = m.high ? C.land(s, 0) + m.high : C.ground(s, u); put(o, s, u, y); j.all.push(o); o.traverse(q => { if (q.isMesh) q.castShadow = true; }); return o; }); j.guide = add(new THREE.Mesh(beamG, beamM), ...m.marks[0]); j.extra = follower(m, j, add); }
       if (m.acorns) for (const [s, u] of m.acorns) { const a = new THREE.Group(), n = new THREE.Mesh(acornG, coatM), h = new THREE.Mesh(haloG, haloM); n.castShadow = true; n.scale.setScalar(1.7); h.position.y = -0.55; h.scale.setScalar(1.3); a.add(n, h); j.acorns.push(add(a, s, u, 2.7)); a.userData.y = a.position.y; }
       if (m.nest) { add(new THREE.Mesh(nestG, coatM), ...m.nest).castShadow = true; j.goal = add(new THREE.Mesh(beamG, beamM), ...m.nest); }
@@ -416,9 +427,9 @@ export function makeWorld(scene0, race) {
   };
   const nightM = new THREE.MeshBasicMaterial({ color: '#070605', side: THREE.DoubleSide, fog: false }), glimM = new THREE.MeshBasicMaterial({ color: '#8fe3ff' }), glimG = new THREE.OctahedronGeometry(0.16);
   // floating logs from bank to bank
-  const floatG = (() => { const g = new THREE.CylinderGeometry(0.4, 0.44, 5.6, 9, 1).toNonIndexed(), p = g.attributes.position, c = [], a = col('#6a7a3a'), b = col('#5d4630'), o = new THREE.Color(); for (let i = 0; i < p.count; i++) { o.copy(b).lerp(a, Math.max(0, Math.min(1, 0.4 - p.getX(i) * 2))); c.push(o.r, o.g, o.b); } g.setAttribute('color', new THREE.Float32BufferAttribute(c, 3)); return g.rotateZ(Math.PI / 2); })(), rafts = (it) => { const n = Math.round((it.u1 - it.u0) / 5.2), m = new THREE.InstancedMesh(floatG, bark, n * 2); m.userData.n = n; m.frustumCulled = false; m.castShadow = true; return m; };
+  const floatG = (() => { const g = new THREE.CylinderGeometry(0.4, 0.44, 5.6, 9, 1).toNonIndexed(), p = g.attributes.position, c = [], a = col('#6a7a3a'), b = col('#5d4630'), o = new THREE.Color(); for (let i = 0; i < p.count; i++) { o.copy(b).lerp(a, Math.max(0, Math.min(1, 0.4 - p.getX(i) * 2))); c.push(o.r, o.g, o.b); } g.setAttribute('color', new THREE.Float32BufferAttribute(c, 3)); return g.rotateZ(Math.PI / 2); })(), rafts = (it) => { const n = Math.round((it.u1 - it.u0) / 5.2), m = many(floatG, bark, n * 2); m.userData.n = n; m.frustumCulled = false; m.castShadow = true; return m; };
   // the avalanche: a rolling wall of snow
-  const flood = place0 === 'snow' ? new THREE.InstancedMesh(ballG, snowM, 70) : null; if (flood) { flood.frustumCulled = false; flood.visible = false; world.add(flood); }
+  const flood = place0 === 'snow' ? many(ballG, snowM, 70) : null; if (flood) { flood.frustumCulled = false; flood.visible = false; world.add(flood); }
   // pikes and whirlpools in the lake
   const pikeG = merge([loft([[-1.05, 0.03, 0.1], [-0.7, 0.1, 0.13], [0, 0.19, 0.22], [0.5, 0.17, 0.18], [0.85, 0.12, 0.09], [1.15, 0.05, 0.03]].map(([z, x, y]) => ({ p: [0, 0, z], r: [x, y] })), (x, y, z) => col(y > 0.02 ? '#4c6638' : '#d9dcbf').offsetHSL(0, 0, 0.05 * Math.sin(z * 22)), 12), loft([{ p: [0, 0, -0.95], r: [0.02, 0.05] }, { p: [0, 0, -1.4], r: [0.02, 0.34] }], one('#8a5a34'), 8), loft([{ p: [0, 0.12, -0.35], r: [0.02, 0.16] }, { p: [0, 0.42, -0.62], r: [0.01, 0.03] }], one('#8a5a34'), 8), ball(0.04, '#ffd23c', 0.12, 0.08, 0.75), ball(0.04, '#ffd23c', -0.12, 0.08, 0.75)]);
   const pikes = L.water === undefined ? [] : C.PIKES.map(() => { const m = new THREE.Mesh(pikeG, coatM); m.scale.setScalar(1.25); world.add(m); return m; });
@@ -438,7 +449,7 @@ export function makeWorld(scene0, race) {
   // Put this round's obstacles, food, trees and mud in place, and take away the last round's.
   function setRound(race) {
     for (const h of hits.splice(0)) h.end();
-    for (const [, g] of tile) { world.remove(g); g.traverse(m => { if (m.isMesh && !shared.has(m.geometry) && !Object.values(FOOD).includes(m.geometry) && m.geometry !== berryG) m.geometry.dispose(); }); }
+    for (const [, g] of tile) { world.remove(g); g.traverse(m => { if (m.isInstancedMesh) m.dispose(); if (m.isMesh && !shared.has(m.geometry) && !Object.values(FOOD).includes(m.geometry) && m.geometry !== berryG) m.geometry.dispose(); }); }
     look = {}; tile = []; plant(race); setMissions(race);
     const muds = race.items.filter(i => i.type === 'mud');
     for (const c of chunks) { const mine = muds.filter(m => m.s > c.s0 - 8 && m.s < c.s0 + 58); if (!mine.length && !c.wet) continue; c.wet = mine.length > 0; c.a.array.set(c.own); for (let i = 0; i < c.pos.count && mine.length; i++) { const s = -c.pos.getZ(i), u = c.pos.getX(i); if (Math.abs(u) < 12) for (const m of mine) { const d = Math.hypot(m.s - s, m.u - u); if (d < m.r + 0.8) { tintc.fromBufferAttribute(c.a, i).lerp(place0 === 'snow' ? cIce : cMud, (place0 === 'snow' ? 0.6 : 1) * (1 - THREE.MathUtils.smoothstep(d, m.r - 0.6, m.r + 0.8))); c.a.setXYZ(i, tintc.r, tintc.g, tintc.b); } } } c.a.needsUpdate = true; }
@@ -465,7 +476,7 @@ export function makeWorld(scene0, race) {
         jet.renderOrder = foam.renderOrder = 3; g.add(patch, jet, foam); g.userData.jet = [jet, foam]; put(g, it.s, it.u, C.land(it.s, it.u)); }
       else if (it.type === 'thin') { const m = new THREE.Mesh(sheetOn(it, it.r, 5), thinM); m.onBeforeRender = () => { const v = thinM.uniforms; v.k.value = it.state === 'whole' ? 0 : it.state === 'crack' ? it.t / 0.75 : 1; v.open.value = it.state === 'broken' ? Math.min(1, it.t * 2.5) : 0; v.size.value = it.r; v.seed.value = it.id; thinM.uniformsNeedUpdate = true; }; g.add(m); put(g, it.s, it.u, C.land(it.s, it.u)); }
       else if (it.type === 'hole') { const N = 40, p = [0, 0, 0], ix = [], land = (x, z) => C.land(it.s - z, it.u + x) - C.land(it.s, it.u); for (let i = 0; i <= N; i++) { const a = i / N * 6.2832, k = it.r * (1 + 0.05 * Math.sin(a * 3 + it.id) + 0.03 * Math.sin(a * 7)), x = Math.cos(a) * k, z = Math.sin(a) * k; p.push(x, land(x, z), z); if (i < N) ix.push(0, i + 2, i + 1); } const q = new THREE.BufferGeometry(); q.setAttribute('position', new THREE.Float32BufferAttribute(p.map((v, i) => i % 3 === 1 ? v + 0.1 : v), 3)); q.setAttribute('rad', new THREE.Float32BufferAttribute(new Array(N + 2).fill(it.r * 1.08), 1)); q.setIndex(ix); g.add(new THREE.Mesh(q, holeM));
-        const m = new THREE.InstancedMesh(clodG, rockM, 13); for (let i = 0; i < 13; i++) { const a = i / 13 * 6.283 + Math.sin(i * 5 + it.id) * 0.15, x = Math.cos(a) * it.r * 1.1, z = Math.sin(a) * it.r * 1.1; Q.setFromAxisAngle(UP, a * 3); m.setMatrixAt(i, M.compose(P.set(x, land(x, z) + 0.05, z), Q, S.set(0.3, 0.17 + 0.07 * Math.sin(i * 3), 0.24))); } m.receiveShadow = true; m.frustumCulled = false; g.add(m); put(g, it.s, it.u, C.land(it.s, it.u)); }
+        const m = many(clodG, rockM, 13); for (let i = 0; i < 13; i++) { const a = i / 13 * 6.283 + Math.sin(i * 5 + it.id) * 0.15, x = Math.cos(a) * it.r * 1.1, z = Math.sin(a) * it.r * 1.1; Q.setFromAxisAngle(UP, a * 3); m.setMatrixAt(i, M.compose(P.set(x, land(x, z) + 0.05, z), Q, S.set(0.3, 0.17 + 0.07 * Math.sin(i * 3), 0.24))); } m.receiveShadow = true; m.frustumCulled = false; g.add(m); put(g, it.s, it.u, C.land(it.s, it.u)); }
       else if (it.type === 'fall') { const limb = new THREE.Group(), b = stony ? solid(rocks[0], rockM) : solid(limbG), t = new THREE.Mesh(stony ? rocks[1] : twigG, stony ? rockM : oakM), ring = new THREE.Mesh(dropG, dropM), shade = new THREE.Mesh(shadeG, shadeM); if (stony) { b.scale.setScalar(0.95); t.scale.setScalar(0.5); t.position.set(0.7, 0, 0.5); } limb.add(b, t); limb.rotation.y = it.id % 3 * 0.35 - 0.35; ring.renderOrder = 2; shade.renderOrder = 1; ring.position.y = shade.position.y = 0.12; g.add(limb, ring, shade); g.userData.drop = { limb, ring, shade }; put(g, it.s, it.u, y); }
       else if (it.type === 'trap') { const m = solid(trapG, metalM); g.add(m); put(g, it.s, it.u, y); }
       else if (it.type === 'ball') { const m = solid(ballG, snowM); g.add(m); g.userData.ball = m; put(g, it.s, it.u, y); }
@@ -481,7 +492,7 @@ export function makeWorld(scene0, race) {
       else if (it.type === 'roll') { const m = solid(ballG, coalM), b = new THREE.Mesh(haloG2, blazeM); m.scale.setScalar(1.12); b.renderOrder = 3; g.add(m, b); g.userData.come = m; g.userData.blaze = b; put(g, it.s, it.u, y); }
       look[it.id] = g; tile.push([it, g]);
     }
-    for (const m of mouths.splice(0)) { world.remove(m); m.children.forEach(o => o.geometry.dispose()); }
+    for (const m of mouths.splice(0)) { world.remove(m); m.traverse(o => o.geometry?.dispose()); }
     const mouth = (s, len, back) => { const g = new THREE.Group(); g.add(passage(s, len, 0, 9.6, 8.5, 62, 17, !back)); const w = new THREE.Mesh(new THREE.PlaneGeometry(24, 14), nightM); const d = back ? 0.3 : len - 0.5; w.position.set(0, 4, -d); g.add(w); put(g, s, 0, C.land(s, 0)); mouths.push(g); };
     if (race.ends && race.ends[race.part] < C.LENGTH) mouth(race.ends[race.part] - 8, 13); if (race.part) mouth(-13, 12, true);
   }
@@ -514,7 +525,7 @@ export function makeWorld(scene0, race) {
     const m = new THREE.LineSegments(g, new THREE.ShaderMaterial({ transparent: true, depthWrite: false, uniforms: { t: wind, k: { value: 0 }, tone: { value: new THREE.Color('#fff4d8') } }, vertexShader: 'attribute vec2 e; uniform float t,k; varying float a; void main(){ vec3 q=position; q.z=mod(q.z+t*(26.+e.y*16.),40.)-34.-e.x*(1.2+2.6*k); vec4 m=modelViewMatrix*vec4(q,1.); a=k*(1.-e.x)*smoothstep(-34.,-20.,q.z)*(.35+.65*e.y); gl_Position=projectionMatrix*m; }', fragmentShader: 'uniform vec3 tone; varying float a; void main(){ gl_FragColor=vec4(tone,a*.6); }' }));
     m.material.userData.flat = true; m.frustumCulled = false; m.visible = false; m.renderOrder = 6; scene.add(m); return m; })();
   const flying = (() => {
-    const n = 46, white = place0 === 'snow' || place0 === 'summit', g = white ? new THREE.IcosahedronGeometry(0.06, 0) : loft([{ p: [0, 0, -0.15], r: [0.008, 0.008] }, { p: [0, 0.02, 0], r: [0.075, 0.008] }, { p: [0, 0, 0.16], r: [0.004, 0.004] }], one('#ffffff'), 6, 1), m = new THREE.InstancedMesh(g, new THREE.MeshLambertMaterial({ side: THREE.DoubleSide, emissive: '#ffffff', emissiveIntensity: 0.12 }), n), q = C.rng(31), l = [];
+    const n = 46, white = place0 === 'snow' || place0 === 'summit', g = white ? new THREE.IcosahedronGeometry(0.06, 0) : loft([{ p: [0, 0, -0.15], r: [0.008, 0.008] }, { p: [0, 0.02, 0], r: [0.075, 0.008] }, { p: [0, 0, 0.16], r: [0.004, 0.004] }], one('#ffffff'), 6, 1), m = many(g, new THREE.MeshLambertMaterial({ side: THREE.DoubleSide, emissive: '#ffffff', emissiveIntensity: 0.12 }), n), q = C.rng(31), l = [];
     for (let i = 0; i < n; i++) { l.push({ x: q() * 22 - 11, y: 0.3 + q() * 5, z: q() * 36, v: 0.7 + q() * 0.7, r: q() * 6 }); m.setColorAt(i, white ? tintc.set('#ffffff') : tintc.set(['#e0a93a', '#c9682a', '#a8b84a', '#d9c25a'][i % 4])); }
     m.frustumCulled = false; m.visible = false; scene.add(m); return { m, l }; })();
   function feel(k, dt, cam, at, s) {
@@ -551,8 +562,9 @@ export function makeWorld(scene0, race) {
   setRound(race);
   let low = 0; // 0 = full detail, 1 and 2 are for slower computers
   return {
-    place: place0, dispose() { scene0.remove(scene); scene.traverse(o => { o.geometry?.dispose(); for (const m of [].concat(o.material || [])) { m.map?.dispose(); m.dispose(); } o.dispose?.(); }); sun.shadow.map?.dispose(); },
-    sun, bits, get look() { return look; }, setRound, setTheme, hit, hitTree, setQuality(q) { low = q; sun.shadow.mapSize.setScalar(q ? 1024 : 2048); sun.shadow.map?.dispose(); sun.shadow.map = null; sun.castShadow = q < 2; }, get quality() { return low; },
+    // A ShaderMaterial is not disposed: Three.js would forget its text and make a new program for the same text in the next place.
+    place: place0, dispose() { scene0.remove(scene); scene.traverse(o => { o.geometry?.dispose(); for (const m of [].concat(o.material || [])) { m.map?.dispose(); if (!m.isShaderMaterial) m.dispose(); } o.dispose?.(); }); },
+    sun, bits, get look() { return look; }, setRound, setTheme, hit, hitTree, setQuality(q) { low = q; sun.castShadow = q < 2; shadowMap(sun, q < 2 ? q ? 1024 : 2048 : 0); }, get quality() { return low; },
     storm: null, waterM,
     get tense() { return tense; },
     update(dt, cam, at, race, back, k = 0) {

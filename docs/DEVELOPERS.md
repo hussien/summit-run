@@ -311,7 +311,7 @@ The rules (`race.js`, `powers.js`, `course.js`, `levels.js`) stay English. `main
 2. `node tests/texts.mjs` names every text that is missing in a language.
 3. To have it spoken, add it to `CALLS` or to a moment of `CHEERS` in `lines.js`, and record it: English and French with `tools/voices.py`, Arabic with `tools/voices_ar.py`. The top of each file says how. The Arabic voice reads `tools/arabic.txt`, where every line is written with tashkeel, the way it sounds in Cairo. Write normal words: يَابْنِي, not stretched spellings. Record it again when the words change.
 
-`speak(line)` says a line, `cheer('fast')` picks one of a moment. Cheers never cut off another message and are never shown as text. A line without a recording is read by the voice of the device, if it has one for the language.
+`volume.voice` is the level of the narration and `volume.speed` its speed, 0.7 to 1.5. `stretch` in `voice.js` changes the speed without changing the pitch. `speak(line)` says a line, `cheer('fast')` picks one of a moment. Cheers never cut off another message and are never shown as text. A line without a recording is read by the voice of the device, if it has one for the language.
 
 ### Add a language
 

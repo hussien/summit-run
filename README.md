@@ -114,7 +114,7 @@ A special move takes 25 energy. The Special key does it, and so does the combina
 
 Choose English, عربي (Egyptian Arabic) or Français at the top of the start screen or in Settings. The first time, the game uses the language of your browser. In Arabic the whole page runs from right to left.
 
-A voice says the race messages, the story, and cheers you on: when you sprint, pass a rival, come near a hole or an edge, win or lose. Settings has a slider for the voice alone.
+A voice says the race messages, the story, and cheers you on: when you sprint, pass a rival, come near a hole or an edge, win or lose. Settings, Sound has two sliders for this narration: its level and its speed.
 
 ### More
 

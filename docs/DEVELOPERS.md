@@ -6,7 +6,7 @@
 4. [Where things are: s, u and y](#where-things-are-s-u-and-y)
 5. [One step of a race](#one-step-of-a-race)
 6. [Events](#events)
-7. [Recipes](#recipes): [level](#change-or-add-a-level), [difficulty](#change-how-hard-it-is), [animal](#add-an-animal), [obstacle](#add-an-obstacle), [special move](#add-a-special-move), [challenge](#add-a-challenge), [side mission](#add-a-side-mission), [key or mouse action](#add-a-key-or-a-mouse-action), [sound](#add-a-sound), [theme](#add-a-theme), [story scene](#add-a-story-scene)
+7. [Recipes](#recipes): [level](#change-or-add-a-level), [difficulty](#change-how-hard-it-is), [animal](#add-an-animal), [obstacle](#add-an-obstacle), [special move](#add-a-special-move), [challenge](#add-a-challenge), [side mission](#add-a-side-mission), [key or mouse action](#add-a-key-or-a-mouse-action), [sound](#add-a-sound), [theme](#add-a-theme), [story scene](#add-a-story-scene), [text or voice line](#add-a-text-or-a-voice-line), [language](#add-a-language)
 8. [Saved data](#saved-data)
 9. [Tests](#tests)
 10. [Speed and memory](#speed-and-memory)
@@ -53,10 +53,13 @@ SummitRun.plain = true                         // no violet challenges in the ne
 | `game/js/trials.js` | Draws challenges, special moves and the shield bubble | yes |
 | `game/js/rider.js`, `cartoon.js` | The boy or girl, and the cartoon face from a photo | rider only |
 | `game/js/map.js`, `chart.js` | The small lane map, and the large course map (M) | no |
-| `game/js/sound.js` | All sounds, made in the browser. There are no sound files | no |
+| `game/js/sound.js` | All sounds except the voice, made in the browser. There are no sound files for them | no |
+| `game/js/i18n.js`, `lang/fr.js`, `lang/ar.js` | The language in use, and the French and Egyptian Arabic texts | no |
+| `game/js/lines.js` | The spoken messages (`CALLS`) and the cheers for each moment (`CHEERS`) | no |
+| `game/js/voice.js`, `game/voice` | Plays the recordings of the spoken lines, one file for each language | no |
 | `game/js/story.js` | Story scenes, and Tumo's tips after a lost race | yes |
 | `game/vendor` | Three.js 0.188, unchanged | |
-| `tests`, `tools` | Tests, the small web server, the README pictures | |
+| `tests`, `tools` | Tests, the small web server, the README pictures, the recording of the voices | |
 
 ## How it fits together
 
@@ -294,6 +297,26 @@ hiss(fx, { from: 1900, till: 400, q: 0.8, peak: 0.35, fall: 0.2 })   // filtered
 
 `scenes()` in `story.js` returns lists of shots. A shot has a place, a sky, the way of the camera (`cam`), what it looks at (`eye`), who speaks and what is said. `HOME` in `main.js` says which level the look of a place comes from.
 
+### Add a text or a voice line
+
+English is written in the code, and everything that a player reads goes through one of these from `i18n.js`:
+
+- `T('Settings')` for a fixed text
+- `` L`${n} levels won` `` for a text with values. Its name in the language files is `{0} levels won`
+- texts in `index.html` are found and translated by themselves. Put `data-keep` on an element that must stay as it is
+
+The rules (`race.js`, `powers.js`, `course.js`, `levels.js`) stay English. `main.js` translates what they say when it is shown. Then:
+
+1. Add the English text with its translation to `lang/fr.js` and `lang/ar.js`. A value can be a function, for plurals and for words that change with the animal.
+2. `node tests/texts.mjs` names every text that is missing in a language.
+3. To have it spoken, add it to `CALLS` or to a moment of `CHEERS` in `lines.js`, and record it with `tools/voices.py`. The top of that file says how. Record it again when the words change.
+
+`speak(line)` says a line, `cheer('fast')` picks one of a moment. Cheers never cut off another message and are never shown as text. A line without a recording is read by the voice of the device, if it has one for the language.
+
+### Add a language
+
+Add it to `LANGS` and `BOOKS` in `i18n.js`, write `lang/<code>.js`, add its button (`data-lang`) in `index.html` on the start screen and in Settings, and record `game/voice/<code>.mp3`. Add the code to `tests/texts.mjs`, `tests/controls.mjs` (group `lang`), `tools/lines.mjs` and `SPOKEN` in `tools/voices.py`.
+
 ## Saved data
 
 `localStorage`, key `summit-run`:
@@ -302,7 +325,7 @@ hiss(fx, { from: 1900, till: 400, q: 0.8, peak: 0.35, fall: 0.2 })   // filtered
 rider   kind, name, colours, cartoon face
 keys    action -> key          mouse   mouse action -> action
 preset  mouse, keyboard, custom          own     your Custom keys and mouse
-look, volume, level, hard      best    stars     runs    best times     seen    story scenes
+look, volume, lang, level, hard          best    stars     runs    best times     seen    story scenes
 ```
 
 Reading and writing are inside `try`, because some browsers forbid it. The game then works without remembering.
@@ -315,6 +338,7 @@ On claude.ai the page saves files through `claude.use('downloads')`. Anywhere el
 
 | Test | What it checks | Run it after changing |
 | --- | --- | --- |
+| `node tests/texts.mjs` | every text has its French and Egyptian Arabic, every fixed line is recorded | any text |
 | `node tests/jumps.mjs` | no jump lands on the next obstacle | `course.js`, jumps, speed |
 | `node tests/trials.mjs [id]` | every challenge can be won | `powers.js`, movement |
 | `node tests/missions.mjs` | every side mission can be won in time | `JOBS`, movement |
@@ -323,7 +347,7 @@ On claude.ai the page saves files through `claude.use('downloads')`. Anywhere el
 | `node tests/sim.mjs layouts` or `race` | many random courses, nobody gets stuck | `course.js`, `race.js` |
 | `node tests/controls.mjs <group>` | real keys, mouse and fingers in Chrome | see below |
 
-Groups in Chrome: `move`, `rules`, `finish`, `new`, `race`, `missions`, `settings`, `screen`, `levels`, `combos`, `sound`, `places`, `jobs`, `map`, `feel`, `story`, `sprint`, `touch`, `rider`, `files`, `gates` (fire, tunnels, dives, rolling things), `mouse` (mouse, fountains, thin ice), `powers`, `tracks` (special moves and challenges), `clear` (points for clean jumps and slides, rivals, red coats), `live` (real time and memory).
+Groups in Chrome: `move`, `rules`, `finish`, `new`, `race`, `missions`, `settings`, `screen`, `levels`, `combos`, `sound`, `places`, `jobs`, `map`, `feel`, `story`, `sprint`, `touch`, `rider`, `files`, `gates` (fire, tunnels, dives, rolling things), `mouse` (mouse, fountains, thin ice), `powers`, `tracks` (special moves and challenges), `clear` (points for clean jumps and slides, rivals, red coats), `lang` (languages, right to left, recordings, cheers), `live` (real time and memory).
 
 A test in Chrome stops the clock with `SummitRun.stop()`, presses a real key, and steps by hand:
 

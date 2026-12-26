@@ -2,21 +2,21 @@
 // Background: wind, leaves, water, rain, birds, crickets, thunder, and drums that follow how tense the race is.
 import * as C from './course.js';
 
-export function makeSound(volume) { // volume: { on, back, fx }
-  let ctx = null, back, fx, noise, layers, birdT = 1, beatT = 0, beat = 0, boomT = 0;
+export function makeSound(volume) { // volume: { on, all, back, fx, voice }
+  let ctx = null, back, fx, talk, noise, layers, birdT = 1, beatT = 0, beat = 0, boomT = 0;
   const rnd = (a, b) => a + Math.random() * (b - a);
   function open() {
     if (ctx) return;
     const A = window.AudioContext || window.webkitAudioContext; if (!A) return;
     ctx = new A(); const out = ctx.createDynamicsCompressor(); out.connect(ctx.destination); api.out = out;
-    back = ctx.createGain(); fx = ctx.createGain(); back.connect(out); fx.connect(out); level();
+    back = ctx.createGain(); fx = ctx.createGain(); talk = ctx.createGain(); back.connect(out); fx.connect(out); talk.connect(out); level();
     noise = ctx.createBuffer(1, ctx.sampleRate * 3, ctx.sampleRate); const d = noise.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
     const layer = (type, freq, q, drift, speed) => { // a steady rush of noise whose pitch moves slowly
       const s = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain(), l = ctx.createOscillator(), lg = ctx.createGain(); s.buffer = noise; s.loop = true; s.playbackRate.value = rnd(0.9, 1.1); f.type = type; f.frequency.value = freq; f.Q.value = q; g.gain.value = 0; l.frequency.value = speed; lg.gain.value = drift; l.connect(lg); lg.connect(f.frequency); s.connect(f); f.connect(g); g.connect(back); s.start(0, Math.random() * 2); l.start(); return g.gain;
     };
     layers = { wind: layer('lowpass', 380, 1.2, 190, 0.11), leaves: layer('bandpass', 3100, 0.6, 900, 0.17), water: layer('bandpass', 850, 0.7, 260, 0.6), rain: layer('highpass', 2100, 0.3, 200, 0.2), roof: layer('lowpass', 900, 0.2, 100, 0.3) };
   }
-  function level() { if (ctx) { back.gain.setTargetAtTime(volume.on ? volume.back * 1.125 * (volume.all ?? 0.8) : 0, ctx.currentTime, 0.08); fx.gain.setTargetAtTime(volume.on ? volume.fx * 1.125 * (volume.all ?? 0.8) : 0, ctx.currentTime, 0.05); } }
+  function level() { if (ctx) { back.gain.setTargetAtTime(volume.on ? volume.back * 1.125 * (volume.all ?? 0.8) : 0, ctx.currentTime, 0.08); fx.gain.setTargetAtTime(volume.on ? volume.fx * 1.125 * (volume.all ?? 0.8) : 0, ctx.currentTime, 0.05); talk.gain.setTargetAtTime(volume.on ? (volume.voice ?? 0.9) * 1.6 * (volume.all ?? 0.8) : 0, ctx.currentTime, 0.05); } }
   const env = (g, t, peak, attack, fall) => { g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(Math.max(0.0002, peak), t + attack); g.gain.exponentialRampToValueAtTime(0.0001, t + attack + fall); };
   function hiss(to, { t = ctx.currentTime, type = 'bandpass', from = 800, till = from, q = 1, peak = 0.3, attack = 0.005, fall = 0.15 }) {
     const s = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain(); s.buffer = noise; f.type = type; f.Q.value = q; f.frequency.setValueAtTime(from, t); f.frequency.exponentialRampToValueAtTime(till, t + attack + fall); env(g, t, peak, attack, fall); s.connect(f); f.connect(g); g.connect(to); s.start(t, Math.random() * 2); s.stop(t + attack + fall + 0.05);
@@ -33,7 +33,7 @@ export function makeSound(volume) { // volume: { on, back, fx }
   const near = (r, a) => Math.max(0, 1 - Math.hypot(a.s - r.s, a.u - r.u) / 40);
 
   const api = {
-    get ctx() { return ctx; }, get layers() { return layers; }, level,
+    get ctx() { return ctx; }, get layers() { return layers; }, get voice() { return talk; }, level,
     wake() { try { open(); if (ctx && ctx.state !== 'running') ctx.resume().catch(() => {}); } catch { ctx = null; } }, // browsers allow sound only after a click or a key
     hold(on) { if (ctx) (on ? ctx.suspend() : ctx.resume()).catch(() => {}); },
     thunder() { if (!ctx) return; const t = ctx.currentTime + rnd(0.5, 1.4); hiss(back, { t, type: 'lowpass', from: 900, till: 70, peak: 0.85, attack: 0.05, fall: 2.8 }); hiss(back, { t: t + 0.35, type: 'lowpass', from: 300, till: 50, peak: 0.6, attack: 0.2, fall: 3.2 }); },

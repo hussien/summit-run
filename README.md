@@ -4,7 +4,7 @@ A 3D animal race in the browser. Highwood is running out of water, and the anima
 
 ![The start screen: pick an animal, a level and how hard it is](docs/images/start.jpg)
 
-Made with plain JavaScript and [Three.js](https://threejs.org). There is nothing to build. It runs on computers and on Android phones.
+Made with plain JavaScript and [Three.js](https://threejs.org). There is nothing to build. It runs on computers and on Android phones, in **English, Egyptian Arabic and French**, with spoken messages in all three.
 
 **Author:** Hussein Abdallah
 
@@ -110,6 +110,12 @@ A special move takes 25 energy. The Special key does it, and so does the combina
 | Tembo the elephant | Charge | Sprint and kick | Clear the road, Put out the fires |
 | Twiga the giraffe | Neck sweep | Grab and kick | Fruit of the tall trees, Field of low logs |
 
+### Languages and voice
+
+Choose English, عربي (Egyptian Arabic) or Français at the top of the start screen or in Settings. The first time, the game uses the language of your browser. In Arabic the whole page runs from right to left.
+
+A voice says the race messages, the story, and cheers you on: when you sprint, pass a rival, come near a hole or an edge, win or lose. Settings has a slider for the voice alone.
+
 ### More
 
 - Ten levels, each on easy, mid and hard. Rivals get faster with every level and every difficulty.
@@ -124,4 +130,4 @@ A special move takes 25 energy. The Special key does it, and so does the combina
 
 ## License
 
-No license has been chosen for the game yet, so all rights stay with the author. `game/vendor` holds Three.js, which has the [MIT license](game/vendor/LICENSE).
+No license has been chosen for the game yet, so all rights stay with the author. `game/vendor` holds Three.js, which has the [MIT license](game/vendor/LICENSE). The voices were made with [Supertonic 3](https://github.com/supertone-inc/supertonic) through [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx).
